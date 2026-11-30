@@ -6,6 +6,7 @@
 #include <zephyr/drivers/uart.h>
 #include <zephyr/logging/log.h>
 #include <zephyr/sys/printk.h>
+#include <zephyr/sys/util.h>
 #include <zmk/ble.h>
 #include <zmk/events/usb_conn_state_changed.h>
 #include <zmk/keymap.h>
@@ -21,6 +22,7 @@ LOG_MODULE_DECLARE(zdkm);
 #define LEGACY_ARM_MS 20000
 #define SESSION_TOKEN_LENGTH 32
 #define LAYER_NAME_BYTES MIN(CONFIG_ZMK_KEYMAP_LAYER_NAME_MAX_LEN - 1, 73)
+#define POSITION_BITMAP_BYTES 32
 
 BUILD_ASSERT(DT_HAS_CHOSEN(zdkm_uart), "zdkm: enable the zdkm-usb snippet");
 static const struct device *const uart = DEVICE_DT_GET(DT_CHOSEN(zdkm_uart));
@@ -50,6 +52,7 @@ static void clear_auth(void) {
     authorized = false;
     auth_token[0] = '\0';
     k_spin_unlock(&auth_lock, key);
+    zdkm_key_test_stop();
 }
 
 void zdkm_authorize(void) {
@@ -101,6 +104,7 @@ static bool arm_auth(const char *token) {
         else auth_token[0] = '\0';
     }
     k_spin_unlock(&auth_lock, key);
+    if (!unlocked) zdkm_key_test_stop();
     return unlocked;
 }
 
@@ -398,6 +402,40 @@ static bool process_editor_command(const char *operation, char *cursor, const ch
                  (unsigned int)zdkm_behavior_count(), ZDKM_MACRO_SLOTS, ZDKM_MACRO_STEPS,
                  zmk_behavior_get_local_id(DEVICE_DT_NAME(DT_NODELABEL(kp))),
                  zmk_behavior_get_local_id(DEVICE_DT_NAME(DT_NODELABEL(zdkm_macro))));
+    } else if (strcmp(operation, "UNLOCKKEYS") == 0) {
+        if (!take_number(&cursor, zdkm_layer_count() - 1, &index) || take_word(&cursor)) goto invalid;
+        uint8_t positions[POSITION_BITMAP_BYTES] = {0};
+        char bitmap[sizeof(positions) * 2 + 1];
+        size_t size = MIN(DIV_ROUND_UP(zdkm_position_count(), 8), sizeof(positions));
+        zdkm_unlock_positions(index, positions, size);
+        bin2hex(positions, size, bitmap, sizeof(bitmap));
+        snprintk(response, sizeof(response), "OK UNLOCKKEYS %s", bitmap);
+    } else if (strcmp(operation, "KEYTESTSTART") == 0 || strcmp(operation, "KEYTESTSTOP") == 0 ||
+               strcmp(operation, "KEYTEST") == 0) {
+        if (!token) {
+            send_line("ERR LOCKED");
+            return true;
+        }
+        if (strcmp(operation, "KEYTEST") == 0) {
+            size_t bytes = DIV_ROUND_UP(zdkm_position_count(), 8);
+            if (!take_number(&cursor, bytes - 1, &index) || index % POSITION_BITMAP_BYTES ||
+                take_word(&cursor)) goto invalid;
+            uint8_t down[POSITION_BITMAP_BYTES], seen[POSITION_BITMAP_BYTES];
+            size_t size = MIN(bytes - index, sizeof(down));
+            if (!zdkm_key_test_read(index, size, down, seen)) {
+                send_line("ERR TEST_INACTIVE");
+                return true;
+            }
+            char down_hex[sizeof(down) * 2 + 1], seen_hex[sizeof(seen) * 2 + 1];
+            bin2hex(down, size, down_hex, sizeof(down_hex));
+            bin2hex(seen, size, seen_hex, sizeof(seen_hex));
+            snprintk(response, sizeof(response), "OK KEYTEST %s %s", down_hex, seen_hex);
+        } else {
+            if (take_word(&cursor)) goto invalid;
+            if (strcmp(operation, "KEYTESTSTART") == 0) zdkm_key_test_start();
+            else zdkm_key_test_stop();
+            snprintk(response, sizeof(response), "OK %s", operation);
+        }
     } else if (strcmp(operation, "ENCODERS") == 0) {
         if (take_word(&cursor)) goto invalid;
         snprintk(response, sizeof(response), "OK ENCODERS %u", zdkm_encoder_count());

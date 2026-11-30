@@ -58,6 +58,7 @@ enum {
 #define BT_COMMAND_BASE 0x600
 #define OUTPUT_COMMAND_BASE 0x610
 #define STOCK_ID_FLAG UINT32_C(0x80000000)
+#define KEY_TEST_LEASE_MS 3000
 
 struct combo_action {
     uint16_t code;
@@ -195,6 +196,10 @@ static atomic_t apply_pending;
 
 /* The ZMK local matrix and split central dispatch positions on the system work queue. */
 static uint8_t held_positions[DIV_ROUND_UP(ZMK_KEYMAP_LEN, 8)];
+/* Keep short taps visible between USB polls. A stalled client stops collecting presses. */
+static uint8_t tested_positions[ARRAY_SIZE(held_positions)];
+static struct k_spinlock key_test_lock;
+static int64_t key_test_deadline;
 static size_t held_count;
 bool zdkm_keys_held(void) { return held_count != 0; }
 static struct zdkm_sequence sequence;
@@ -780,22 +785,59 @@ static bool release_active(uint16_t position, int64_t timestamp) {
     return false;
 }
 
+void zdkm_key_test_start(void) {
+    k_spinlock_key_t key = k_spin_lock(&key_test_lock);
+    memset(tested_positions, 0, sizeof(tested_positions));
+    key_test_deadline = k_uptime_get() + KEY_TEST_LEASE_MS;
+    k_spin_unlock(&key_test_lock, key);
+}
+
+void zdkm_key_test_stop(void) {
+    k_spinlock_key_t key = k_spin_lock(&key_test_lock);
+    key_test_deadline = 0;
+    k_spin_unlock(&key_test_lock, key);
+}
+
+bool zdkm_key_test_read(size_t offset, size_t size, uint8_t *down, uint8_t *seen) {
+    k_spinlock_key_t key = k_spin_lock(&key_test_lock);
+    int64_t now = k_uptime_get();
+    bool active = now < key_test_deadline;
+    if (active) {
+        memcpy(down, held_positions + offset, size);
+        memcpy(seen, tested_positions + offset, size);
+        key_test_deadline = now + KEY_TEST_LEASE_MS;
+    }
+    k_spin_unlock(&key_test_lock, key);
+    return active;
+}
+
 static bool track_press(uint16_t position) {
+    k_spinlock_key_t key = k_spin_lock(&key_test_lock);
     uint8_t *byte = &held_positions[position / 8];
     uint8_t bit = BIT(position % 8);
-    if (*byte & bit) return false;
-    *byte |= bit;
-    ++held_count;
-    return true;
+    bool fresh = !(*byte & bit);
+    if (fresh) {
+        *byte |= bit;
+        ++held_count;
+        if (key_test_deadline && k_uptime_get() < key_test_deadline) {
+            tested_positions[position / 8] |= bit;
+        }
+    }
+    k_spin_unlock(&key_test_lock, key);
+    return fresh;
 }
 
 static void track_release(uint16_t position) {
+    k_spinlock_key_t key = k_spin_lock(&key_test_lock);
     uint8_t *byte = &held_positions[position / 8];
     uint8_t bit = BIT(position % 8);
+    bool apply = false;
     if (*byte & bit) {
         *byte &= (uint8_t)~bit;
-        if (--held_count == 0 && atomic_get(&apply_pending)) k_work_submit(&apply_work);
+        apply = --held_count == 0 && atomic_get(&apply_pending);
     }
+    k_spin_unlock(&key_test_lock, key);
+    if (apply) k_work_submit(&apply_work);
 }
 
 static int position_listener(const zmk_event_t *event) {

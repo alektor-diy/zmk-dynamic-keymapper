@@ -27,11 +27,13 @@ const RESPONSE_ERRORS = {
   KEYS_HELD: "すべてのキーを離してから、もう一度保存してください。",
   PROTECTED: "このキーには ZDKM の解除動作が割り当てられています。",
   LAST_UNLOCK: lastUnlockMessage,
+  TEST_INACTIVE: "キーテストが停止しました。もう一度キーテストを開いてください。",
   RESTART: "保存状態を再読み込みできませんでした。キーボードを再起動して確認してください。",
 };
 
 const INFO_STATES = new Set(["active", "pending", "invalid", "loading"]);
 const LEGACY_UNLOCK_TIMEOUT = 20000;
+const POSITION_BITMAP_BYTES = 32;
 export const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
 function integer(value, minimum, maximum) {
@@ -40,6 +42,18 @@ function integer(value, minimum, maximum) {
     throw new ConnectionError("キーボードから想定外の値が返されました。");
   }
   return n;
+}
+
+function appendPositions(bitmap, start, count, positions) {
+  if (!/^[\da-f]+$/i.test(bitmap) || bitmap.length !== 2 * Math.ceil(count / 8)) {
+    throw new ConnectionError("無効なキー位置を受信しました。");
+  }
+  for (let offset = 0; offset < count; offset += 8) {
+    const byte = parseInt(bitmap.slice(offset / 4, offset / 4 + 2), 16);
+    for (let bit = 0; bit < Math.min(8, count - offset); ++bit) {
+      if (byte & (1 << bit)) positions.add(start + offset + bit);
+    }
+  }
 }
 
 export function isUsage(usage) {
@@ -281,6 +295,70 @@ export class SerialDevice {
     return { id: integer(id, 0, 65535), parameters: parameters.map(value => integer(value, 0, 0xffffffff)) };
   }
 
+  async unlockLayers(layers, keyCount, features, isCurrent) {
+    const count = Math.min(keyCount, 256);
+    const matches = [];
+    try {
+      for (const layer of layers) {
+        if (!isCurrent()) return [];
+        const { values: [bitmap] } = await this.request(`UNLOCKKEYS ${layer.id}`, ["UNLOCKKEYS"], 1);
+        const positions = new Set();
+        appendPositions(bitmap, 0, count, positions);
+        if (positions.size) matches.push({ ...layer, positions });
+      }
+      return matches;
+    } catch (error) {
+      if (!(error instanceof ProtocolError && error.code === "UNKNOWN")) throw error;
+    }
+
+    if (!features) return [];
+    let unlockId;
+    for (let index = 0; index < features.behaviorCount && isCurrent(); ++index) {
+      const { values: [id, , , , ...name] } = await this.request(`BEHAVIOR ${index}`, ["BEHAVIOR"], null);
+      if (name.join("").toLowerCase().replace(/[_-]/g, "") === "zdkmunlock") {
+        unlockId = integer(id, 0, 65534);
+        break;
+      }
+    }
+    if (unlockId === undefined) return [];
+    for (const layer of layers) {
+      const positions = new Set();
+      for (let position = 0; position < count; ++position) {
+        if (!isCurrent()) return [];
+        if ((await this.binding(layer.id, position)).id === unlockId) positions.add(position);
+      }
+      if (positions.size) matches.push({ ...layer, positions });
+    }
+    return matches;
+  }
+
+  async startKeyTest() {
+    try {
+      if (!this.sessionToken) throw new ProtocolError("UNKNOWN");
+      await this.request(`WRITE ${this.sessionToken} KEYTESTSTART`, ["KEYTESTSTART"]);
+    } catch (error) {
+      if (!(error instanceof ProtocolError && error.code === "UNKNOWN")) throw error;
+      throw new Error("キーテストを使うには、ZDKM を含むファームウェアを更新してください。", { cause: error });
+    }
+  }
+
+  async keyTestState(count, isCurrent) {
+    const down = new Set();
+    const seen = new Set();
+    for (let offset = 0; offset < Math.ceil(count / 8) && isCurrent(); offset += POSITION_BITMAP_BYTES) {
+      const { values } = await this.request(`WRITE ${this.sessionToken} KEYTEST ${offset}`, ["KEYTEST"], 2);
+      const start = offset * 8;
+      const length = Math.min(POSITION_BITMAP_BYTES * 8, count - start);
+      appendPositions(values[0], start, length, down);
+      appendPositions(values[1], start, length, seen);
+    }
+    return { down, seen };
+  }
+
+  async stopKeyTest() {
+    await this.request(`WRITE ${this.sessionToken} KEYTESTSTOP`, ["KEYTESTSTOP"]);
+  }
+
   async encoderLayout() {
     try {
       const { values: [value] } = await this.request("ENCODERS", ["ENCODERS"], 1);
@@ -323,9 +401,9 @@ export class SerialDevice {
     };
   }
 
-  async layout(count) {
+  async layout(count, isCurrent = () => true) {
     const keys = [];
-    for (let position = 0; position < count; position++) {
+    for (let position = 0; position < count && isCurrent(); position++) {
       const { values } = await this.request(`KEY ${position}`, ["KEY"], 7);
       const [x, y, width, height, rotation, rx, ry] = values.map(value => integer(value, -32768, 32767));
       if (width <= 0 || height <= 0) throw new ConnectionError("無効なキーの寸法を受信しました。");

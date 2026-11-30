@@ -1,8 +1,8 @@
-import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=unlock-keys";
-import { setupEditors } from "./editors.js?v=unlock-keys";
+import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=key-test";
+import { setupEditors } from "./editors.js?v=key-test";
 import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=bt-actions";
 import { DemoDevice } from "./demo.js?v=bt-actions";
-import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=unlock-keys";
+import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=key-test";
 import { bluetoothActionLabel } from "./bluetooth.js";
 
 const elements = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
@@ -62,6 +62,8 @@ let backupContext = null;
 let recovery = null;
 let restoreInProgress = false;
 let fileConnection = null;
+let physicalKeys = [];
+let resetKeyTest = false;
 
 function notice(message = "", kind = "info") {
   elements.notice.hidden = !message;
@@ -241,7 +243,7 @@ function drawKeyboard(keyboard, keys, preview, select, label) {
   keyboard.style.aspectRatio = `${area.width} / ${area.height}`;
   keyboard.style.setProperty("--minimum-width", preview ? "0px" : `${area.width * 0.29}px`);
   keyboard.replaceChildren(...keys.map(key => {
-    const element = document.createElement(preview ? "div" : "button");
+    const element = document.createElement(select && !preview ? "button" : "div");
     element.className = "physical-key";
     if (key.encoder !== undefined) element.classList.add("physical-encoder");
     const gapX = Math.min(key.width * .07, 5);
@@ -255,7 +257,6 @@ function drawKeyboard(keyboard, keys, preview, select, label) {
       element.style.transformOrigin = `${100 * (key.rx - key.x - gapX) / (key.width - 2 * gapX)}% ${100 * (key.ry - key.y - gapY) / (key.height - 2 * gapY)}%`;
     }
     if (!preview) {
-      element.type = "button";
       element.dataset.position = key.position;
       const display = label(key.position);
       if (typeof display === "object") {
@@ -266,7 +267,10 @@ function drawKeyboard(keyboard, keys, preview, select, label) {
       }
       const name = key.encoder === undefined ? `物理位置 ${key.position}` : `ロータリーエンコーダー ${key.encoder + 1}`;
       element.setAttribute("aria-label", `${name}${element.title ? " " + element.title : ""}`);
-      element.addEventListener("click", () => select(key.position));
+      if (select) {
+        element.type = "button";
+        element.addEventListener("click", () => select(key.position));
+      }
     }
     return element;
   }));
@@ -331,6 +335,7 @@ function renderState() {
   elements.demo.disabled = busy || (!!device && !demo);
   elements["backup-export"].disabled = !backupContext || busy;
   elements["backup-import"].disabled = !backupContext || busy;
+  elements["show-key-test"].disabled = !device || demo || busy || !physicalKeys.length;
   elements["backup-recovery"].hidden = !recovery;
   elements["demo-notice"].hidden = !demo;
   elements["legacy-unlock-notice"].hidden = !legacyUnlock;
@@ -358,6 +363,7 @@ async function disconnect(message = "", kind = "info") {
   device = null;
   info = null;
   caps = null;
+  physicalKeys = [];
   backupContext = null;
   combos = [];
   comboSyncRequired = null;
@@ -365,6 +371,7 @@ async function disconnect(message = "", kind = "info") {
   legacyUnlock = false;
   busy = !!previous;
   if (elements["unlock-dialog"].open) elements["unlock-dialog"].close("disconnect");
+  if (elements["key-test-dialog"].open) elements["key-test-dialog"].close();
   editors.setConnection(null, [], 0);
   if (elements["delete-dialog"].open) elements["delete-dialog"].close("cancel");
   if (elements["discard-dialog"].open) elements["discard-dialog"].close("cancel");
@@ -388,16 +395,17 @@ function showInfoStatus() {
   else if (info.status === "invalid") notice("キーボードの保存済みコンボが現在の設定と互換性がありません。", "error");
 }
 
-async function loadDevice(attached, version) {
+async function loadDevice(attached, version, connectionData = {}) {
   const current = await attached.info();
-  const capabilities = await attached.capabilities();
-  const keys = await attached.layout(current.count);
+  const capabilities = connectionData.capabilities ?? await attached.capabilities();
+  const keys = connectionData.keys ?? await attached.layout(current.count);
   const saved = await attached.combos(current, capabilities);
-  const editorCaps = await attached.editorCapabilities();
+  const editorCaps = "features" in connectionData ? connectionData.features : await attached.editorCapabilities();
   const encoders = editorCaps ? await attached.encoderLayout() : [];
   if (version !== connectionVersion) return;
   info = current;
   caps = capabilities;
+  physicalKeys = keys;
   backupContext = editorCaps && !capabilities.legacy && current.count <= 256
     ? { caps, keys, features: editorCaps, encoders } : null;
   combos = saved;
@@ -433,7 +441,34 @@ async function startDemo() {
   }
 }
 
-async function unlockOnConnect(attached, version) {
+function drawUnlockGuide(keys, layers) {
+  const keyboard = elements["unlock-keyboard"];
+  const picker = elements["unlock-layers"];
+  drawKeyboard(keyboard, keys, false, null, position => position);
+  const select = layer => {
+    for (const button of picker.children) {
+      button.setAttribute("aria-pressed", String(Number(button.dataset.layer) === layer.id));
+    }
+    for (const key of keyboard.children) {
+      key.toggleAttribute("data-unlock", layer.positions.has(Number(key.dataset.position)));
+    }
+    elements["unlock-positions"].textContent =
+      `${layer.name}の解除キー（物理位置 ${[...layer.positions].join("、")}）`;
+  };
+  picker.replaceChildren(...layers.map(layer => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "secondary compact";
+    button.textContent = layer.name;
+    button.dataset.layer = layer.id;
+    button.addEventListener("click", () => select(layer));
+    return button;
+  }));
+  picker.hidden = layers.length < 2;
+  select(layers[0]);
+}
+
+async function unlockOnConnect(attached, version, connectionData) {
   const supported = await attached.supportsSessionUnlock();
   if (version !== connectionVersion) return false;
   if (!supported) {
@@ -443,16 +478,40 @@ async function unlockOnConnect(attached, version) {
   const dialog = elements["unlock-dialog"];
   const message = elements["unlock-status"];
   const retry = elements["unlock-retry"];
+  const guide = elements["unlock-guide"];
+  const locationMessage = elements["unlock-location-message"];
+  const isCurrent = () => dialog.open && version === connectionVersion;
+  guide.hidden = true;
+  locationMessage.hidden = true;
+  retry.hidden = true;
+  message.textContent = "解除キーの位置を読み込んでいます。";
   dialog.returnValue = "cancel";
   dialog.showModal();
   renderState();
-  while (dialog.open && version === connectionVersion) {
+
+  const { count } = await attached.info();
+  connectionData.capabilities = await attached.capabilities();
+  const features = connectionData.features = await attached.editorCapabilities();
+  const layers = features ? await attached.keymapLayers(connectionData.capabilities.layerCount, features.layerNameBytes) : [];
+  const unlockLayers = await attached.unlockLayers(layers, count, features, isCurrent);
+  if (!isCurrent()) return false;
+  if (unlockLayers.length) {
+    const keys = await attached.layout(count, isCurrent);
+    if (!isCurrent()) return false;
+    connectionData.keys = keys;
+    drawUnlockGuide(keys, unlockLayers);
+  } else {
+    locationMessage.textContent = "解除キーの位置を特定できませんでした。キーボードの設定で割り当てを確認してください。";
+  }
+  while (isCurrent()) {
     retry.hidden = true;
     message.textContent = "キーボードに解除をリクエストしています。";
     try {
       await attached.unlockSession(prompt => {
-        if (dialog.open && version === connectionVersion) {
+        if (isCurrent()) {
           message.textContent = prompt;
+          guide.hidden = !unlockLayers.length;
+          locationMessage.hidden = !!unlockLayers.length;
         }
       });
     } catch (error) {
@@ -505,10 +564,11 @@ async function connect() {
     }
     device = attached;
     renderState();
-    if (!await unlockOnConnect(attached, version) || version !== connectionVersion) return;
+    const connectionData = {};
+    if (!await unlockOnConnect(attached, version, connectionData) || version !== connectionVersion) return;
     renderState();
     notice("物理キーの配置を読み込んでいます。");
-    await loadDevice(attached, version);
+    await loadDevice(attached, version, connectionData);
   } catch (error) {
     if (version !== connectionVersion) return;
     if (error.name === "NotFoundError") {
@@ -548,6 +608,51 @@ async function run(operation, reportError) {
       renderState();
     }
   }
+}
+
+async function openKeyTest() {
+  const dialog = elements["key-test-dialog"];
+  const surface = elements["key-test-keyboard"];
+  const status = elements["key-test-status"];
+  await run(async attached => {
+    const keys = physicalKeys;
+    const isCurrent = () => device === attached && dialog.open;
+    resetKeyTest = false;
+    await attached.startKeyTest();
+    let stopRequired = true;
+    try {
+      if (device !== attached || document.hidden) return;
+      status.textContent = "キーの入力を待っています。";
+      drawKeyboard(surface, keys, false, null, position => position);
+      dialog.showModal();
+      while (isCurrent()) {
+        if (resetKeyTest) {
+          resetKeyTest = false;
+          await attached.startKeyTest();
+        }
+        const { down, seen } = await attached.keyTestState(keys.length, isCurrent);
+        if (!isCurrent()) break;
+        for (const key of surface.children) {
+          const position = Number(key.dataset.position);
+          const state = down.has(position) ? "down" : seen.has(position) ? "seen" : "";
+          if (state) key.dataset.keyState = state;
+          else delete key.dataset.keyState;
+        }
+        const summary = `反応済み ${seen.size} / ${keys.length} キー。押下中 ${[...down].join("、") || "なし"}。`;
+        if (status.textContent !== summary) status.textContent = summary;
+        await delay(70);
+      }
+    } catch (error) {
+      if (error instanceof ConnectionError) stopRequired = false;
+      throw error;
+    } finally {
+      if (device === attached) {
+        if (dialog.open) dialog.close();
+        if (stopRequired) await attached.stopKeyTest();
+      }
+    }
+  });
+  if (!elements["show-key-test"].disabled) elements["show-key-test"].focus();
 }
 
 function downloadBackup(backup, prefix) {
@@ -752,6 +857,15 @@ elements.connect.addEventListener("click", () => {
 });
 elements["unlock-dialog"].addEventListener("close", event => {
   if (event.currentTarget.returnValue === "cancel") void disconnect("ロック解除をキャンセルしたため、切断しました。");
+});
+elements["show-key-test"].addEventListener("click", () => { void openKeyTest(); });
+elements["key-test-reset"].addEventListener("click", () => {
+  resetKeyTest = true;
+  elements["key-test-heading"].focus();
+});
+elements["key-test-dialog"].addEventListener("cancel", event => event.preventDefault());
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && elements["key-test-dialog"].open) elements["key-test-dialog"].close();
 });
 elements.demo.addEventListener("click", () => {
   confirmDiscard("デモを終了すると、いまの編集内容は失われます。", () => { void startDemo(); }, true);
