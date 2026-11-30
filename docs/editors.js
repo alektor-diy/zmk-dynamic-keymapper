@@ -1,6 +1,6 @@
 import { fillKeycap, fullSizeKeys, keycodes, keycodeText, packUsage, unpackUsage,
   encodeMacroStep, validMacroSteps, setUsageValue, groupExtraKeys } from "./keycodes.js?v=bt-actions";
-import { ConnectionError, supportsUsage } from "./serial.js?v=key-test";
+import { ConnectionError, supportsUsage } from "./serial.js?v=key-test-lock";
 import { bluetoothActionLabel, isBluetoothAction } from "./bluetooth.js";
 
 const operationLabels = new Map([

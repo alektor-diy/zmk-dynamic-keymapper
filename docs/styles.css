@@ -303,6 +303,10 @@ dialog::backdrop { background: #242622a8; }
 #unlock-layers [aria-pressed="true"], .physical-key[data-unlock] {
   background: var(--accent); border-color: #987a00; color: var(--ink);
 }
+.physical-key[data-unlock-layer-key] {
+  background: #dbeaff; border-color: #769bd2; color: #174887;
+}
+#unlock-steps { margin: .35rem 0; padding-inline-start: 1.45rem; }
 #unlock-guide .keyboard-surface, #key-test-dialog .keyboard-surface { margin: .55rem 0; }
 .physical-key[data-key-state="down"], .key-test-legend [data-key-state="down"] {
   background: #2758a3; color: #fff; border-color: #1e467f;
