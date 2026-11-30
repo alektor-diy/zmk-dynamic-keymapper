@@ -84,6 +84,14 @@ static bool is_unlock_binding(const struct zmk_behavior_binding *binding) {
            strcmp(binding->behavior_dev, DEVICE_DT_NAME(DT_NODELABEL(zdkm_unlock))) == 0;
 }
 
+void zdkm_unlock_positions(uint8_t layer, uint8_t *positions, size_t size) {
+    for (size_t position = 0; position < MIN(MIN(zdkm_position_count(), size * 8), 256); ++position) {
+        if (is_unlock_binding(zmk_keymap_get_layer_binding_at_idx(layer, position))) {
+            positions[position / 8] |= BIT(position % 8);
+        }
+    }
+}
+
 static bool has_other_unlock_binding(const struct zmk_behavior_binding *current) {
     size_t positions = MIN(zdkm_position_count(), UINT8_MAX + 1);
     for (size_t index = 0; index < zdkm_layer_count(); ++index) {

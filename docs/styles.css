@@ -297,6 +297,23 @@ footer { margin-top: 1.4rem; font-size: .875rem; color: var(--muted); line-heigh
 dialog { border: 1px solid var(--border); border-radius: 14px; padding: 1.25rem; max-width: min(90vw, 420px); color: inherit; }
 dialog p { margin-top: .6rem; color: var(--muted); }
 dialog::backdrop { background: #242622a8; }
+#unlock-dialog { max-width: min(92vw, 680px); }
+#key-test-dialog { width: min(92vw, 940px); max-width: none; }
+#unlock-layers { margin-top: .8rem; }
+#unlock-layers [aria-pressed="true"], .physical-key[data-unlock] {
+  background: var(--accent); border-color: #987a00; color: var(--ink);
+}
+#unlock-guide .keyboard-surface, #key-test-dialog .keyboard-surface { margin: .55rem 0; }
+.physical-key[data-key-state="down"], .key-test-legend [data-key-state="down"] {
+  background: #2758a3; color: #fff; border-color: #1e467f;
+}
+.physical-key[data-key-state="seen"], .key-test-legend [data-key-state="seen"] {
+  background: #d5efdc; color: #1e5634; border-color: #5c9a71;
+}
+.key-test-legend { display: flex; flex-wrap: wrap; gap: .35rem; }
+.key-test-legend span {
+  padding: .15rem .5rem; border: 1px solid var(--control-border); border-radius: 5px; font-size: .85rem;
+}
 #usage-picker { width: min(96vw, 1100px); max-width: none; max-height: 92dvh; }
 .usage-picker-header { flex-wrap: wrap; gap: .5rem; margin-bottom: .75rem; }
 #usage-picker-limit { margin: 0 0 .65rem; }

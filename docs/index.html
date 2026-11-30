@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="ZMK のキーマップ、コンボ、マクロを USB 接続で編集します。">
   <title>ZMK Dynamic Keymapper</title>
-  <link rel="stylesheet" href="./styles.css?v=key-groups">
+  <link rel="stylesheet" href="./styles.css?v=key-test">
   <script type="module">
-    import("./app.js?v=unlock-keys").catch(error => {
+    import("./app.js?v=key-test").catch(error => {
       console.error("ZDKM failed to start", error);
       document.getElementById("connection-state").textContent = "GUI の起動に失敗";
       const notice = document.getElementById("notice");
@@ -37,6 +37,7 @@
         <button id="show-keymap" type="button" aria-pressed="true" aria-controls="keymap-panel">キーマップ<span id="map-nav-dirty" class="nav-dirty" aria-hidden="true" hidden></span></button>
         <button id="show-combos" type="button" aria-pressed="false" aria-controls="combos-panel">コンボ<span id="combo-nav-dirty" class="nav-dirty" aria-hidden="true" hidden></span></button>
         <button id="show-macros" type="button" aria-pressed="false" aria-controls="macros-panel">マクロ<span id="macro-nav-dirty" class="nav-dirty" aria-hidden="true" hidden></span></button>
+        <button id="show-key-test" type="button" aria-haspopup="dialog" aria-controls="key-test-dialog" disabled>キーテスト</button>
       </nav>
       <div class="row-actions backup-actions" role="group" aria-label="設定ファイル">
         <button id="backup-export" class="secondary compact" type="button" disabled>設定を書き出す</button>
@@ -261,11 +262,37 @@
     <form method="dialog">
       <h2 id="unlock-heading">キーボードのロックを解除</h2>
       <p id="unlock-status" role="status"></p>
+      <section id="unlock-guide" aria-label="解除キーの位置" hidden>
+        <p class="field-hint">表示されたレイヤーを有効にして、黄色のキーを押してください。</p>
+        <div id="unlock-layers" class="layer-picker" role="group" aria-label="解除キーがあるレイヤー"></div>
+        <p id="unlock-positions" class="field-hint" role="status"></p>
+        <div class="keyboard-surface">
+          <div id="unlock-keyboard" class="keyboard" aria-hidden="true"></div>
+        </div>
+      </section>
+      <p id="unlock-location-message" class="field-hint" hidden></p>
       <p>解除すると、切断するまで続けて設定を編集できます。</p>
       <div class="form-actions">
         <button class="secondary" value="cancel" autofocus>キャンセルして切断</button>
         <button id="unlock-retry" class="primary" type="button" hidden>再試行</button>
       </div>
+    </form>
+  </dialog>
+  <dialog id="key-test-dialog" aria-labelledby="key-test-heading" aria-describedby="key-test-help">
+    <h2 id="key-test-heading" tabindex="-1" autofocus>キーテスト</h2>
+    <p id="key-test-help">キーボード本体のキーを押してください。通常のキー出力やショートカットも動作します。</p>
+    <p id="key-test-status" role="status"></p>
+    <div class="keyboard-surface">
+      <div id="key-test-keyboard" class="keyboard" aria-hidden="true"></div>
+    </div>
+    <div class="key-test-legend">
+      <span data-key-state="down">押下中</span>
+      <span data-key-state="seen">反応済み</span>
+      <span>未確認</span>
+    </div>
+    <form class="form-actions" method="dialog">
+      <button id="key-test-reset" class="secondary" type="button">結果をリセット</button>
+      <button class="primary">テストを終了</button>
     </form>
   </dialog>
   <dialog id="delete-dialog" aria-labelledby="delete-heading">

@@ -1,4 +1,4 @@
-import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=unlock-keys";
+import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=key-test";
 import { decodeMacroStep, encodeMacroStep, validMacroSteps } from "./keycodes.js?v=bt-actions";
 import { isBluetoothAction } from "./bluetooth.js";
 
