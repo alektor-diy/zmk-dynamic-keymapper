@@ -1,0 +1,151 @@
+<div id="iora-unlock-preview" class="viz-dotted-background">
+  <section class="iora-dialog" aria-labelledby="iora-unlock-title">
+    <header><span>iOra</span><h2 id="iora-unlock-title">キーボードのロックを解除</h2></header>
+    <div class="iora-steps">
+      <div><span class="layer-mark">1</span><div><strong>F10 を押し続ける</strong><small>右手側の親指キーで Layer 2 を開きます</small></div></div>
+      <div><span class="unlock-mark">2</span><div><strong>F10 を押したまま → を押す</strong><small>右下の → が解除キーになります</small></div></div>
+    </div>
+    <div class="iora-board" role="group" aria-label="iOra の物理配列"></div>
+    <footer><span role="status">Layer 0 から開始</span><button type="button" class="iora-reset" hidden>もう一度</button></footer>
+  </section>
+</div>
+<style>
+  #iora-unlock-preview {
+    --iora-ink: light-dark(#252520, #f0efe8);
+    --iora-muted: light-dark(#565850, #bcbeb5);
+    --iora-surface: light-dark(#fff, #252621);
+    --iora-board: light-dark(#f4f5f0, #1e1f1b);
+    --iora-line: light-dark(#d8dbd2, #53574b);
+    --iora-layer-fill: light-dark(#dbeaff, #253f65);
+    --iora-layer-ink: light-dark(#174887, #e0eeff);
+    --iora-layer-line: light-dark(#769bd2, #789ccc);
+    --iora-unlock-fill: light-dark(#fce36e, #766021);
+    --iora-unlock-ink: light-dark(#3e3000, #fff4bf);
+    --iora-unlock-line: light-dark(#aa8600, #d3ad4d);
+    color: var(--iora-ink);
+    padding: clamp(8px, 3vw, 22px);
+    font: 14px/1.45 system-ui, sans-serif;
+  }
+  #iora-unlock-preview .iora-dialog {
+    box-sizing: border-box;
+    width: min(100%, 660px);
+    margin: auto;
+    padding: clamp(12px, 3vw, 22px);
+    border: 1px solid var(--iora-line);
+    border-radius: 14px;
+    background: var(--iora-surface);
+  }
+  #iora-unlock-preview h2 { margin: 2px 0 0; font-size: 1.22em; }
+  #iora-unlock-preview header span, #iora-unlock-preview small { color: var(--iora-muted); }
+  #iora-unlock-preview .iora-steps { display: grid; gap: 8px; margin: 14px 0; }
+  #iora-unlock-preview .iora-steps > div { display: flex; align-items: start; gap: 8px; }
+  #iora-unlock-preview .iora-steps small { display: block; font-size: 12px; }
+  #iora-unlock-preview .layer-mark, #iora-unlock-preview .unlock-mark {
+    display: grid; place-items: center; flex: 0 0 1.6em; height: 1.6em; border-radius: 5px;
+  }
+  #iora-unlock-preview .layer-mark, #iora-unlock-preview .iora-key.layer-key {
+    background: var(--iora-layer-fill); color: var(--iora-layer-ink); border-color: var(--iora-layer-line);
+  }
+  #iora-unlock-preview .unlock-mark, #iora-unlock-preview .iora-key.unlock-key {
+    background: var(--iora-unlock-fill); color: var(--iora-unlock-ink); border-color: var(--iora-unlock-line);
+  }
+  #iora-unlock-preview .iora-board {
+    position: relative;
+    aspect-ratio: 1560 / 510;
+    border-radius: 9px;
+    background: var(--iora-board);
+    border: 1px solid var(--iora-line);
+  }
+  #iora-unlock-preview .iora-key {
+    box-sizing: border-box;
+    position: absolute;
+    display: grid;
+    place-items: center;
+    width: 5.9%;
+    height: 18%;
+    padding: 0;
+    border: 1px solid var(--iora-line);
+    border-radius: clamp(3px, .8vw, 7px);
+    background: var(--iora-surface);
+    color: var(--iora-ink);
+    font: 600 clamp(11px, 1.7vw, 14px)/1 system-ui, sans-serif;
+  }
+  #iora-unlock-preview .iora-key[aria-pressed="true"] { box-shadow: inset 0 0 0 2px currentColor; }
+  #iora-unlock-preview .layer-key::after { content: "F10"; }
+  @media (max-width: 440px) {
+    #iora-unlock-preview .layer-key::after { content: "1"; }
+  }
+  #iora-unlock-preview footer {
+    display: flex; justify-content: space-between; gap: 8px; align-items: center;
+    min-height: 30px; margin-top: 9px; color: var(--iora-muted); font-size: 12px;
+  }
+  #iora-unlock-preview .iora-reset {
+    color: var(--iora-ink); background: var(--iora-surface);
+    border: 1px solid var(--iora-line); border-radius: 6px; padding: 3px 8px; font: inherit;
+  }
+</style>
+<script>
+{
+  const preview = document.getElementById("iora-unlock-preview");
+  const board = preview.querySelector(".iora-board");
+  const status = preview.querySelector("[role=status]");
+  const reset = preview.querySelector(".iora-reset");
+  const positions = [
+    [0,0,0],[100,0,0],[203,3,3],[305,9,6],[407,20,9],[508,36,12],
+    [906,36,-12],[1007,20,-9],[1109,9,-6],[1212,3,-3],[1314,0,0],[1414,0,0],
+    [0,100,0],[100,100,0],[203,103,3],[305,110,6],[407,122,9],[508,138,12],
+    [906,138,-12],[1007,122,-9],[1109,110,-6],[1212,103,-3],[1314,100,0],[1414,100,0],
+    [0,200,0],[100,200,0],[203,203,3],[305,210,6],[407,223,9],[508,241,12],
+    [907,241,-12],[1008,223,-9],[1109,210,-6],[1212,203,-3],[1314,200,0],[1414,200,0],
+    [0,300,0],[100,300,0],[203,303,3],[407,324,9],[507,343,12],[607,367,15],
+    [807,367,-15],[907,343,-12],[1008,324,-9],[1212,303,-3],[1314,300,0],[1414,300,0],
+  ];
+  const keys = positions.map(([x, y, angle], position) => {
+    const interactive = position === 42 || position === 47;
+    const key = document.createElement(interactive ? "button" : "span");
+    key.className = "iora-key";
+    key.style.left = `${(x + 24) * 100 / 1560}%`;
+    key.style.top = `${(y + 16) * 100 / 510}%`;
+    key.style.transform = `rotate(${angle}deg)`;
+    if (interactive) {
+      key.type = "button";
+      key.classList.add("cursor-interaction", position === 42 ? "layer-key" : "unlock-key");
+    } else {
+      key.setAttribute("aria-hidden", "true");
+    }
+    return key;
+  });
+  const layer = keys[42];
+  const unlock = keys[47];
+  layer.setAttribute("aria-label", "F10 を押し続ける操作を試す");
+  unlock.textContent = "→";
+  unlock.setAttribute("aria-label", "右矢印の位置にある解除キーを押す");
+  board.append(...keys);
+  let holding = false;
+  let unlocked = false;
+  const render = () => {
+    layer.setAttribute("aria-pressed", String(holding));
+    unlock.setAttribute("aria-disabled", String(!holding || unlocked));
+    reset.hidden = !unlocked;
+    status.textContent = unlocked ? "ロック解除済み" :
+      holding ? "Layer 2 が有効。右下の → を押してください。" : "Layer 0 から開始";
+  };
+  layer.addEventListener("click", () => {
+    if (unlocked) return;
+    holding = !holding;
+    render();
+  });
+  unlock.addEventListener("click", () => {
+    if (!holding || unlocked) return;
+    unlocked = true;
+    holding = false;
+    render();
+  });
+  reset.addEventListener("click", () => {
+    unlocked = false;
+    render();
+    layer.focus();
+  });
+  render();
+}
+</script>

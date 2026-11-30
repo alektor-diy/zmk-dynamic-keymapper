@@ -27,7 +27,6 @@ const RESPONSE_ERRORS = {
   KEYS_HELD: "すべてのキーを離してから、もう一度保存してください。",
   PROTECTED: "このキーには ZDKM の解除動作が割り当てられています。",
   LAST_UNLOCK: lastUnlockMessage,
-  TEST_INACTIVE: "キーテストが停止しました。もう一度キーテストを開いてください。",
   RESTART: "保存状態を再読み込みできませんでした。キーボードを再起動して確認してください。",
 };
 
@@ -251,10 +250,10 @@ export class SerialDevice {
     return layers;
   }
 
-  async keymapBehaviors(count) {
+  async keymapBehaviors(count, { includeOperations = true, isCurrent = () => true } = {}) {
     const behaviors = new Map();
-    let supportsOperations = true;
-    for (let index = 0; index < count; index++) {
+    let supportsOperations = includeOperations;
+    for (let index = 0; index < count && isCurrent(); index++) {
       const { values: [id, first, second, supported, ...label] } =
         await this.request(`BEHAVIOR ${index}`, ["BEHAVIOR"], null);
       const code = integer(id, 0, 65535);
@@ -295,7 +294,7 @@ export class SerialDevice {
     return { id: integer(id, 0, 65535), parameters: parameters.map(value => integer(value, 0, 0xffffffff)) };
   }
 
-  async unlockLayers(layers, keyCount, features, isCurrent) {
+  async unlockLayers(layers, keyCount, features, isCurrent, readBinding = (layer, position) => this.binding(layer, position)) {
     const count = Math.min(keyCount, 256);
     const matches = [];
     try {
@@ -325,7 +324,7 @@ export class SerialDevice {
       const positions = new Set();
       for (let position = 0; position < count; ++position) {
         if (!isCurrent()) return [];
-        if ((await this.binding(layer.id, position)).id === unlockId) positions.add(position);
+        if ((await readBinding(layer.id, position)).id === unlockId) positions.add(position);
       }
       if (positions.size) matches.push({ ...layer, positions });
     }
@@ -345,12 +344,17 @@ export class SerialDevice {
   async keyTestState(count, isCurrent) {
     const down = new Set();
     const seen = new Set();
-    for (let offset = 0; offset < Math.ceil(count / 8) && isCurrent(); offset += POSITION_BITMAP_BYTES) {
-      const { values } = await this.request(`WRITE ${this.sessionToken} KEYTEST ${offset}`, ["KEYTEST"], 2);
-      const start = offset * 8;
-      const length = Math.min(POSITION_BITMAP_BYTES * 8, count - start);
-      appendPositions(values[0], start, length, down);
-      appendPositions(values[1], start, length, seen);
+    try {
+      for (let offset = 0; offset < Math.ceil(count / 8) && isCurrent(); offset += POSITION_BITMAP_BYTES) {
+        const { values } = await this.request(`WRITE ${this.sessionToken} KEYTEST ${offset}`, ["KEYTEST"], 2);
+        const start = offset * 8;
+        const length = Math.min(POSITION_BITMAP_BYTES * 8, count - start);
+        appendPositions(values[0], start, length, down);
+        appendPositions(values[1], start, length, seen);
+      }
+    } catch (error) {
+      if (error instanceof ProtocolError && error.code === "TEST_INACTIVE") return null;
+      throw error;
     }
     return { down, seen };
   }

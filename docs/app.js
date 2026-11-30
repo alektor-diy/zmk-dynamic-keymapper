@@ -1,9 +1,10 @@
-import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=key-test";
-import { setupEditors } from "./editors.js?v=key-test";
+import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=key-test-lock";
+import { setupEditors } from "./editors.js?v=key-test-lock";
 import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=bt-actions";
 import { DemoDevice } from "./demo.js?v=bt-actions";
-import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=key-test";
+import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=key-test-lock";
 import { bluetoothActionLabel } from "./bluetooth.js";
+import { findUnlockRoutes } from "./unlock-guide.js";
 
 const elements = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
 const supportsSerial = window.isSecureContext && typeof navigator.serial?.requestPort === "function";
@@ -441,21 +442,48 @@ async function startDemo() {
   }
 }
 
-function drawUnlockGuide(keys, layers) {
+function drawUnlockGuide(keys, layers, unlockLayers, routes, labels) {
   const keyboard = elements["unlock-keyboard"];
   const picker = elements["unlock-layers"];
-  drawKeyboard(keyboard, keys, false, null, position => position);
+  const directions = elements["unlock-directions"];
+  const list = elements["unlock-steps"];
+  const layerName = id => layers.find(layer => layer.id === id)?.name;
+  const keyName = (position, usage) => {
+    const legend = usage ? keycodeText(usage, "us").legend : labels.get(position);
+    return legend ? `${legend}（位置 ${position}）` : `位置 ${position}`;
+  };
   const select = layer => {
+    const route = routes.get(layer.id);
+    const steps = route?.steps ?? [];
+    const positions = route?.positions ?? layer.positions;
+    const changes = new Map();
+    for (const step of steps) changes.set(step.position, step);
+    drawKeyboard(keyboard, keys, false, null, position => {
+      const usage = changes.get(position)?.tapUsage;
+      return usage ? keycodeText(usage, "us").legend : labels.get(position) ?? position;
+    });
     for (const button of picker.children) {
       button.setAttribute("aria-pressed", String(Number(button.dataset.layer) === layer.id));
     }
     for (const key of keyboard.children) {
-      key.toggleAttribute("data-unlock", layer.positions.has(Number(key.dataset.position)));
+      const position = Number(key.dataset.position);
+      key.toggleAttribute("data-unlock-layer-key", changes.has(position));
+      key.toggleAttribute("data-unlock", positions.has(position));
     }
-    elements["unlock-positions"].textContent =
-      `${layer.name}の解除キー（物理位置 ${[...layer.positions].join("、")}）`;
+    directions.textContent = route ? `レイヤーキーをいったん離し、${layerName(0)}から始めてください。` :
+      `${layer.name}への切替手順を特定できませんでした。先にそのレイヤーを有効にしてください。`;
+    const unlockKeys = [...positions].map(position => keyName(position)).join(" または ");
+    const instructions = steps.map(({ position, target, tapUsage, hold }) =>
+      `青い ${keyName(position, tapUsage)} を${hold ? "長押しして" : "押して離し"}、${layerName(target)}を有効にします。`);
+    const hold = steps.some(step => step.hold) ? "長押し中のキーはそのまま、" : "";
+    instructions.push(`${hold}黄色の解除キー ${unlockKeys} を押します。`);
+    list.replaceChildren(...instructions.map(text => {
+      const item = document.createElement("li");
+      item.textContent = text;
+      return item;
+    }));
   };
-  picker.replaceChildren(...layers.map(layer => {
+  picker.replaceChildren(...unlockLayers.map(layer => {
     const button = document.createElement("button");
     button.type = "button";
     button.className = "secondary compact";
@@ -464,8 +492,8 @@ function drawUnlockGuide(keys, layers) {
     button.addEventListener("click", () => select(layer));
     return button;
   }));
-  picker.hidden = layers.length < 2;
-  select(layers[0]);
+  picker.hidden = unlockLayers.length < 2;
+  select(unlockLayers.find(layer => routes.has(layer.id)) ?? unlockLayers[0]);
 }
 
 async function unlockOnConnect(attached, version, connectionData) {
@@ -493,13 +521,38 @@ async function unlockOnConnect(attached, version, connectionData) {
   connectionData.capabilities = await attached.capabilities();
   const features = connectionData.features = await attached.editorCapabilities();
   const layers = features ? await attached.keymapLayers(connectionData.capabilities.layerCount, features.layerNameBytes) : [];
-  const unlockLayers = await attached.unlockLayers(layers, count, features, isCurrent);
+  const bindings = new Map();
+  const readBinding = async (layer, position) => {
+    const key = layer * 256 + position;
+    if (!bindings.has(key)) bindings.set(key, await attached.binding(layer, position));
+    return bindings.get(key);
+  };
+  const unlockLayers = await attached.unlockLayers(layers, count, features, isCurrent, readBinding);
   if (!isCurrent()) return false;
   if (unlockLayers.length) {
+    const behaviors = unlockLayers.some(layer => layer.id !== 0) ?
+      await attached.keymapBehaviors(features.behaviorCount, { includeOperations: false, isCurrent }) : new Map();
+    const routes = await findUnlockRoutes(layers, unlockLayers, Math.min(count, 256), behaviors, readBinding, isCurrent);
+    const highlighted = new Set();
+    for (const layer of unlockLayers) {
+      for (const position of layer.positions) highlighted.add(position);
+      for (const step of routes.get(layer.id)?.steps ?? []) highlighted.add(step.position);
+    }
+    const labels = new Map();
+    if (layers.some(layer => layer.id === 0)) {
+      for (const position of highlighted) {
+        if (!isCurrent()) return false;
+        const binding = await readBinding(0, position);
+        if (binding.id === features.keyPress) labels.set(position, keycodeText(binding.parameters[0], "us").legend);
+        else if (behaviors.get(binding.id)?.name === "Layer-Tap") {
+          labels.set(position, keycodeText(binding.parameters[1], "us").legend);
+        }
+      }
+    }
     const keys = await attached.layout(count, isCurrent);
     if (!isCurrent()) return false;
     connectionData.keys = keys;
-    drawUnlockGuide(keys, unlockLayers);
+    drawUnlockGuide(keys, layers, unlockLayers, routes, labels);
   } else {
     locationMessage.textContent = "解除キーの位置を特定できませんでした。キーボードの設定で割り当てを確認してください。";
   }
@@ -610,6 +663,21 @@ async function run(operation, reportError) {
   }
 }
 
+function waitForKeyTestTab(dialog) {
+  if (!document.hidden || !dialog.open) return;
+  return new Promise(resolve => {
+    const listeners = new AbortController();
+    const done = () => {
+      listeners.abort();
+      resolve();
+    };
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden) done();
+    }, { signal: listeners.signal });
+    dialog.addEventListener("close", done, { signal: listeners.signal });
+  });
+}
+
 async function openKeyTest() {
   const dialog = elements["key-test-dialog"];
   const surface = elements["key-test-keyboard"];
@@ -617,35 +685,64 @@ async function openKeyTest() {
   await run(async attached => {
     const keys = physicalKeys;
     const isCurrent = () => device === attached && dialog.open;
+    let pauseRequested = document.hidden;
+    const canRead = () => isCurrent() && !document.hidden && !pauseRequested;
+    const tested = new Set();
+    const updateKeys = down => {
+      for (const key of surface.children) {
+        const position = Number(key.dataset.position);
+        const state = down?.has(position) ? "down" : tested.has(position) ? "seen" : "";
+        if (state) key.dataset.keyState = state;
+        else delete key.dataset.keyState;
+      }
+      const count = `反応済み ${tested.size} / ${keys.length} キー。`;
+      const summary = down ? `${count} 押下中 ${[...down].join("、") || "なし"}。` : `${count} テストを一時停止しています。`;
+      if (status.textContent !== summary) status.textContent = summary;
+    };
     resetKeyTest = false;
     await attached.startKeyTest();
+    const listeners = new AbortController();
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) pauseRequested = true;
+    }, { signal: listeners.signal });
     let stopRequired = true;
     try {
-      if (device !== attached || document.hidden) return;
+      if (device !== attached) return;
       status.textContent = "キーの入力を待っています。";
       drawKeyboard(surface, keys, false, null, position => position);
       dialog.showModal();
       while (isCurrent()) {
+        if (pauseRequested || document.hidden) {
+          pauseRequested = false;
+          updateKeys(null);
+          await attached.stopKeyTest();
+          stopRequired = false;
+          await waitForKeyTestTab(dialog);
+          if (!isCurrent()) break;
+          await attached.startKeyTest();
+          stopRequired = true;
+          continue;
+        }
         if (resetKeyTest) {
           resetKeyTest = false;
+          tested.clear();
           await attached.startKeyTest();
         }
-        const { down, seen } = await attached.keyTestState(keys.length, isCurrent);
-        if (!isCurrent()) break;
-        for (const key of surface.children) {
-          const position = Number(key.dataset.position);
-          const state = down.has(position) ? "down" : seen.has(position) ? "seen" : "";
-          if (state) key.dataset.keyState = state;
-          else delete key.dataset.keyState;
+        const sample = await attached.keyTestState(keys.length, canRead);
+        if (!canRead()) continue;
+        if (!sample) {
+          await attached.startKeyTest();
+          continue;
         }
-        const summary = `反応済み ${seen.size} / ${keys.length} キー。押下中 ${[...down].join("、") || "なし"}。`;
-        if (status.textContent !== summary) status.textContent = summary;
+        for (const position of sample.seen) tested.add(position);
+        updateKeys(sample.down);
         await delay(70);
       }
     } catch (error) {
       if (error instanceof ConnectionError) stopRequired = false;
       throw error;
     } finally {
+      listeners.abort();
       if (device === attached) {
         if (dialog.open) dialog.close();
         if (stopRequired) await attached.stopKeyTest();
@@ -864,9 +961,14 @@ elements["key-test-reset"].addEventListener("click", () => {
   elements["key-test-heading"].focus();
 });
 elements["key-test-dialog"].addEventListener("cancel", event => event.preventDefault());
-document.addEventListener("visibilitychange", () => {
-  if (document.hidden && elements["key-test-dialog"].open) elements["key-test-dialog"].close();
-});
+elements["key-test-end"].addEventListener("click", () => elements["key-test-dialog"].close());
+for (const type of ["keydown", "keyup", "keypress", "beforeinput"]) {
+  window.addEventListener(type, event => {
+    if (!elements["key-test-dialog"].open) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+  }, { capture: true });
+}
 elements.demo.addEventListener("click", () => {
   confirmDiscard("デモを終了すると、いまの編集内容は失われます。", () => { void startDemo(); }, true);
 });
