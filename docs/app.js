@@ -1,8 +1,8 @@
-import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=key-test-lock";
-import { setupEditors } from "./editors.js?v=key-test-lock";
+import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=trackball";
+import { setupEditors } from "./editors.js?v=trackball";
 import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=bt-actions";
-import { DemoDevice } from "./demo.js?v=bt-actions";
-import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=key-test-lock";
+import { DemoDevice } from "./demo.js?v=trackball";
+import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=trackball";
 import { bluetoothActionLabel } from "./bluetooth.js";
 import { findUnlockRoutes } from "./unlock-guide.js";
 
@@ -403,6 +403,7 @@ async function loadDevice(attached, version, connectionData = {}) {
   const saved = await attached.combos(current, capabilities);
   const editorCaps = "features" in connectionData ? connectionData.features : await attached.editorCapabilities();
   const encoders = editorCaps ? await attached.encoderLayout() : [];
+  const trackballItems = await attached.trackballs();
   if (version !== connectionVersion) return;
   info = current;
   caps = capabilities;
@@ -410,7 +411,7 @@ async function loadDevice(attached, version, connectionData = {}) {
   backupContext = editorCaps && !capabilities.legacy && current.count <= 256
     ? { caps, keys, features: editorCaps, encoders } : null;
   combos = saved;
-  editors.setConnection(editorCaps, keys, capabilities.layerCount, encoders, capabilities);
+  editors.setConnection(editorCaps, keys, capabilities.layerCount, encoders, capabilities, trackballItems);
   setOutputOptions();
   showCombo(combos[0]);
   drawKeyboard(elements.keyboard, keys, false, selectPosition, position => position);

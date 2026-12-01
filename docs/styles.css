@@ -325,6 +325,18 @@ dialog::backdrop { background: #242622a8; }
 #usage-search { width: min(100%, 18rem); margin-bottom: .55rem; }
 #usage-picker .form-actions { justify-content: end; }
 
+.trackball-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr)); gap: 1rem; }
+.trackball-card { padding: 1.25rem; }
+.trackball-card h2 { margin: 0 0 1rem; }
+.trackball-card fieldset { margin: 0; padding: 1rem 0; border: 0; border-top: 1px solid var(--control-border); min-width: 0; }
+.trackball-card legend { padding: 0 .4rem 0 0; font-weight: 600; }
+.trackball-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 10rem); gap: .8rem; align-items: center; }
+.trackball-field select { width: 100%; }
+.trackball-toggles { display: flex; flex-wrap: wrap; gap: .6rem 1.25rem; margin-top: 1rem; }
+.trackball-toggle { display: flex; align-items: center; gap: .45rem; font-weight: 400; }
+.trackball-toggle input { width: 1rem; min-height: 1rem; margin: 0; padding: 0; }
+#trackball-actions { margin: 1.25rem 0; flex-wrap: wrap; }
+
 @media (max-width: 760px) {
   .workspace { grid-template-columns: 1fr; }
   .header-inner {

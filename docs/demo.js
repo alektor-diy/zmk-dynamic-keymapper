@@ -1,5 +1,6 @@
 import { decodeMacroStep } from "./keycodes.js?v=bt-actions";
 import { bluetoothActions } from "./bluetooth.js";
+import { defaultTrackballSettings, validTrackballSettings } from "./trackball.js?v=trackball";
 
 const KEY_PRESS = 1;
 const MACRO = 2;
@@ -58,6 +59,8 @@ export class DemoDevice {
     this.encoderBindings = this.names.map(() => ({ parameters: [0x0c00e9, 0x0c00ea] }));
     this.comboTable = new Map(stockCombos.map(combo => [combo.slot, combo]));
     this.macros = new Map([[0, [11, 8, 15, 15, 18].map(value => ({ op: 0, value }))]]);
+    this.trackballItems = [{ id: 0, mode: 3, label: "右トラックボール",
+      saved: defaultTrackballSettings(), current: defaultTrackballSettings() }];
   }
 
   async info() {
@@ -100,6 +103,12 @@ export class DemoDevice {
     }
     const values = args.map(Number);
     switch (operation) {
+    case "TRACKBALLSET": {
+      const [id, ...settings] = values;
+      await this.previewTrackball(id, settings);
+      this.trackballItems.find(item => item.id === id).saved = [...settings];
+      return;
+    }
     case "BINDSET": {
       const [layer, position, id, ...parameters] = values;
       this.bindings[layer][position] = { id, parameters };
@@ -136,4 +145,18 @@ export class DemoDevice {
   }
 
   async close() {}
+
+  async trackballs() { return structuredClone(this.trackballItems); }
+
+  async previewTrackball(id, values) {
+    const item = this.trackballItems.find(item => item.id === id);
+    if (!item || !validTrackballSettings(values, item.mode)) throw new Error("Invalid trackball settings.");
+    item.current = [...values];
+  }
+
+  async revertTrackball(id) {
+    const item = this.trackballItems.find(item => item.id === id);
+    if (!item) throw new Error("Unknown trackball.");
+    item.current = [...item.saved];
+  }
 }

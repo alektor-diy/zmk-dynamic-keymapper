@@ -1,6 +1,7 @@
-import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=key-test-lock";
+import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=trackball";
 import { decodeMacroStep, encodeMacroStep, validMacroSteps } from "./keycodes.js?v=bt-actions";
 import { isBluetoothAction } from "./bluetooth.js";
+import { validTrackballSettings } from "./trackball.js?v=trackball";
 
 const format = "zmk-dynamic-keymapper";
 const version = 1;
@@ -45,6 +46,7 @@ export async function captureBackup(device, context, progress) {
   const layers = await device.keymapLayers(caps.layerCount, features.layerNameBytes);
   const behaviors = await device.keymapBehaviors(features.behaviorCount);
   const combos = await device.combos(info, caps);
+  const trackballItems = await device.trackballs();
   const macros = [];
   for (let slot = 0; slot < features.macroSlots; ++slot) {
     const macro = await device.macro(slot, features.macroSteps);
@@ -81,9 +83,14 @@ export async function captureBackup(device, context, progress) {
       (behavior.operations ?? []).map(({ value, profileCount, name }) => [value, profileCount, name]),
     ]),
   };
-  return { format, version, compatibility, extendedKeys: Boolean(caps.extendedKeys),
+  if (trackballItems.length) compatibility.trackballs = trackballItems.map(({ id, mode }) => [id, mode]);
+  const trackballs = trackballItems.map(({ id, saved }) => ({ id, values: [...saved] }));
+  const backup = { format, version, compatibility, extendedKeys: Boolean(caps.extendedKeys),
     keyRanges: caps.keyRanges ?? null, bluetoothActions: [...(caps.bluetooth?.keys() ?? [])],
-    settings: { keymap, combos, macros } };
+    settings: { keymap, combos, macros, ...(trackballs.length ? { trackballs } : {}) } };
+  // Use live values when planning a restore, but export only persisted settings to JSON.
+  Object.defineProperty(backup, "liveTrackballs", { value: trackballItems });
+  return backup;
 }
 
 function validateMacro(steps, limit) {
@@ -156,6 +163,24 @@ export function planRestore(current, desired) {
   const changes = [];
   const removeUnlocks = [];
   const clearMacros = [];
+  const trackballItems = desired.settings?.trackballs ?? [];
+  const currentTrackballs = current.settings.trackballs ?? [];
+  if (!Array.isArray(trackballItems) || trackballItems.length !== currentTrackballs.length) {
+    throw new Error("トラックボールの構成が一致しません。");
+  }
+  for (const [index, old] of currentTrackballs.entries()) {
+    const item = trackballItems[index];
+    const mode = compatibility.trackballs[index][1];
+    if (item?.id !== old.id || !validTrackballSettings(item.values, mode)) {
+      throw new Error("トラックボールの設定に無効な値があります。");
+    }
+    const live = current.liveTrackballs?.find(entry => entry.id === old.id)?.current ?? old.values;
+    if (!same(item.values, old.values) || !same(item.values, live)) {
+      const args = `${item.id} ${item.values.join(" ")}`;
+      changes.push({ command: `TRACKBALLSET ${args}`, check: `TRACKBALLCHECK ${args}`,
+        label: `トラックボール ${item.id}` });
+    }
+  }
   for (const [slot, steps] of macros.entries()) {
     if (!validateMacro(steps, compatibility.macroLimits[1])) throw new Error(`マクロ ${slot} が無効です。`);
     if (same(steps, current.settings.macros[slot])) continue;
