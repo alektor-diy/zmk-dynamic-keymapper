@@ -1,8 +1,8 @@
 import { fillKeycap, fullSizeKeys, keycodes, keycodeText, packUsage, unpackUsage,
   encodeMacroStep, validMacroSteps, setUsageValue, groupExtraKeys } from "./keycodes.js?v=bt-actions";
-import { ConnectionError, supportsUsage } from "./serial.js?v=auto-trackball";
+import { ConnectionError, supportsUsage } from "./serial.js?v=trackball-tenths-3";
 import { bluetoothActionLabel, isBluetoothAction } from "./bluetooth.js";
-import { setupTrackballs } from "./trackball.js?v=auto-trackball";
+import { setupTrackballs } from "./trackball.js?v=trackball-tenths-3";
 
 const operationLabels = new Map([
   ["Next Profile", "次のプロファイルへ"],

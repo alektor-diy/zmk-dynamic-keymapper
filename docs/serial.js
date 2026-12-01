@@ -1,6 +1,6 @@
 import { decodeMacroStep, unpackUsage } from "./keycodes.js?v=bt-actions";
 import { bluetoothActions, isBluetoothAction } from "./bluetooth.js";
-import { validTrackballSettings } from "./trackball.js?v=auto-trackball";
+import { validTrackballSettings } from "./trackball.js?v=trackball-tenths-3";
 
 export const lastUnlockMessage =
   "最後の &zdkm_unlock キーは保護されています。変更するには、先に別のキーに &zdkm_unlock を割り当ててください。";

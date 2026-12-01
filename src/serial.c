@@ -460,7 +460,7 @@ static bool process_editor_command(const char *operation, char *cursor, const ch
         if (!revert) {
             uint16_t values[5];
             for (size_t i = 0; i < ARRAY_SIZE(values); ++i) {
-                if (!take_number(&cursor, i == 4 ? 31 : 16, &values[i])) goto invalid;
+                if (!take_number(&cursor, i == 4 ? 31 : ZDKM_TRACKBALL_RATIO_MAX, &values[i])) goto invalid;
             }
             settings = (struct zdkm_trackball_settings){values[0], values[1], values[2], values[3], values[4]};
         }
