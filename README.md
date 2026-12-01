@@ -4,8 +4,6 @@ ZMK 向けの動的設定モジュールです。
 Web GUI 上で動的にキーマップ、コンボ、マクロを編集できます。  
 ファームウェアを再書き込みする必要がなく、保存内容はキーボード本体に保持されます。
 
-[更新履歴](CHANGELOG.md)
-
 ## 導入方法
 
 公式 ZMK v0.3に対応しています。  
@@ -26,7 +24,7 @@ v0.4での動作は未確認です。
 #include <zdkm.dtsi>
 ```
 
-3. 任意のキーに `&zdkm_unlock` を割り当てます。これはZMK Dynamic Keymapper上で設定を書き込む際に使用します。
+3. 任意のキーに `&zdkm_unlock` を割り当てます。これはZMK Dynamic Keymapper上で編集ロックを解除する際に使用します。
 ```<任意の文字列>.keymap
 &zdkm_unlock
 ```
@@ -36,4 +34,4 @@ v0.4での動作は未確認です。
 
 ## Web GUI
 
-Chrome または Edge で [ZMK Dynamic Keymapper](https://alektor-diy.github.io/zmk-dynamic-keymapper/) を開きます。
+[ZMK Dynamic Keymapper](https://alektor-diy.github.io/zmk-dynamic-keymapper/)
