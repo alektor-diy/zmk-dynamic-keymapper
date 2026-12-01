@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { SerialDevice } from "../docs/serial.js";
 import { DemoDevice } from "../docs/demo.js";
 import { captureBackup, planRestore } from "../docs/backup.js";
-import { setupTrackballs } from "../docs/trackball.js";
+import { setupTrackballs, validTrackballSettings } from "../docs/trackball.js";
 import { readFile } from "node:fs/promises";
 
 function serial(...lines) {
@@ -118,6 +118,8 @@ class Element {
   setAttribute(name, value) { this.attributes.set(name, value); }
   removeAttribute(name) { this.attributes.delete(name); }
   addEventListener(type, handler) { this.listeners.set(type, handler); }
+  setCustomValidity(message) { this.validationMessage = message; }
+  reportValidity() { return !this.validationMessage; }
   fire(type) { this.listeners.get(type)?.(); }
   add(option) { this.append(option); if (option.selected) this.value = option.value; }
   querySelectorAll(selector) {
@@ -162,10 +164,40 @@ test("menu order, capability filtering, live preview, save, cancel and empty sta
     assert.equal(elements["trackball-empty"].hidden, false);
     device.trackballItems[0].mode = 1;
     controller.setConnection(await device.trackballs());
-    assert.equal(elements["trackball-list"].querySelectorAll("select").length, 1);
-    assert.equal(elements["trackball-list"].querySelectorAll("input").length, 3);
-    const ratio = elements["trackball-list"].querySelectorAll("select")[0];
-    ratio.value = "3/2";
+    assert.equal(elements["trackball-list"].querySelectorAll("select").length, 0);
+    assert.equal(elements["trackball-list"].querySelectorAll("input").length, 5);
+    const [slider, ratio] = elements["trackball-list"].querySelectorAll("input");
+    assert.equal(slider.type, "range");
+    assert.equal(ratio.type, "number");
+    assert.equal(slider.step, "0.1");
+    assert.equal(slider.max, "3");
+    // Dragging updates the numeric display; release sends one preview request.
+    slider.value = "1.7";
+    slider.fire("input");
+    assert.equal(ratio.value, "1.7");
+    assert.equal(controller.hasDraft(), false);
+    slider.fire("change");
+    await pending;
+    assert.deepEqual((await device.trackballs())[0].current, [17, 10, 1, 1, 0]);
+    for (let tenth = 1; tenth <= 30; tenth++) {
+      ratio.value = (tenth / 10).toFixed(1);
+      ratio.fire("change");
+      await pending;
+      const [mul, div] = (await device.trackballs())[0].current;
+      assert.equal(mul * 10, tenth * div);
+    }
+    ratio.value = "1.9";
+    ratio.fire("change");
+    await pending;
+    assert.equal(slider.value, "1.9");
+    assert.deepEqual((await device.trackballs())[0].current, [19, 10, 1, 1, 0]);
+    for (const invalid of ["", "0", "3.1", "1.25", "NaN"]) {
+      ratio.value = invalid;
+      ratio.fire("change");
+      assert.ok(ratio.validationMessage);
+      assert.deepEqual((await device.trackballs())[0].current, [19, 10, 1, 1, 0]);
+    }
+    ratio.value = "1.5";
     ratio.fire("change");
     assert.equal(ratio.disabled, true);
     await pending;
@@ -176,7 +208,7 @@ test("menu order, capability filtering, live preview, save, cancel and empty sta
     await pending;
     assert.equal(controller.hasDraft(), false);
     assert.deepEqual((await device.trackballs())[0].current, [1, 1, 1, 1, 0]);
-    const checkbox = elements["trackball-list"].querySelectorAll("input")[0];
+    const checkbox = elements["trackball-list"].querySelectorAll("input").find(input => input.type === "checkbox");
     checkbox.checked = true;
     checkbox.fire("change");
     await pending;
@@ -186,8 +218,21 @@ test("menu order, capability filtering, live preview, save, cancel and empty sta
     assert.deepEqual((await device.trackballs())[0].saved, [1, 1, 1, 1, 1]);
     device.trackballItems = [{ id: 7, mode: 2, label: "Scroll", saved: [1, 1, 1, 1, 0], current: [1, 1, 1, 1, 0] }];
     controller.setConnection(await device.trackballs());
-    assert.equal(elements["trackball-list"].querySelectorAll("select").length, 1);
-    assert.equal(elements["trackball-list"].querySelectorAll("input").length, 2);
+    assert.equal(elements["trackball-list"].querySelectorAll("input").length, 4);
+    const scrollNumber = elements["trackball-list"].querySelectorAll("input")[1];
+    scrollNumber.value = "0.7";
+    scrollNumber.fire("change");
+    await pending;
+    assert.deepEqual((await device.trackballs())[0].current, [1, 1, 7, 10, 0]);
+    elements["trackball-save"].fire("click");
+    await pending;
+    assert.deepEqual((await device.trackballs())[0].saved, [1, 1, 7, 10, 0]);
+    // Existing out-of-range or finer ratios are not rounded merely by opening the page.
+    for (const pair of [[16, 1], [1, 16], [5, 4]]) {
+      controller.setConnection([{ id: 7, mode: 1, label: "Legacy", saved: [...pair, 1, 1, 0], current: [...pair, 1, 1, 0] }]);
+      assert.equal(controller.hasDraft(), false);
+      assert.equal(elements["trackball-list"].querySelectorAll("input")[1].value, String(pair[0] / pair[1]));
+    }
     controller.setConnection([]);
     assert.equal(elements["trackball-list"].children.length, 0);
     assert.equal(elements["trackball-actions"].hidden, true);
@@ -195,4 +240,12 @@ test("menu order, capability filtering, live preview, save, cancel and empty sta
     globalThis.document = oldDocument;
     globalThis.Option = oldOption;
   }
+});
+
+test("all tenths from 0.1 to 3.0 are valid, outside wire bounds are rejected", () => {
+  for (let numerator = 1; numerator <= 30; numerator++) {
+    assert.equal(validTrackballSettings([numerator, 10, numerator, 10, 0], 3), true);
+  }
+  assert.equal(validTrackballSettings([31, 10, 1, 1, 0], 3), false);
+  assert.equal(validTrackballSettings([1, 0, 1, 1, 0], 3), false);
 });

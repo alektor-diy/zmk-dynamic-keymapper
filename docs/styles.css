@@ -330,8 +330,12 @@ dialog::backdrop { background: #242622a8; }
 .trackball-card h2 { margin: 0 0 1rem; }
 .trackball-card fieldset { margin: 0; padding: 1rem 0; border: 0; border-top: 1px solid var(--control-border); min-width: 0; }
 .trackball-card legend { padding: 0 .4rem 0 0; font-weight: 600; }
-.trackball-field { display: grid; grid-template-columns: minmax(0, 1fr) minmax(110px, 10rem); gap: .8rem; align-items: center; }
-.trackball-field select { width: 100%; }
+.trackball-field { display: grid; grid-template-columns: minmax(0, 1fr) 6rem; gap: .65rem .8rem; align-items: center; }
+.trackball-field > span, .trackball-ratio-hint { grid-column: 1 / -1; }
+.trackball-field input[type="range"] { width: 100%; min-width: 0; min-height: 2rem; margin: 0; padding: 0; accent-color: var(--accent, #e5bc00); }
+.trackball-ratio-number { display: flex; align-items: center; gap: .35rem; }
+.trackball-ratio-number input { width: 100%; min-width: 0; }
+.trackball-ratio-hint { font-weight: 400; }
 .trackball-toggles { display: flex; flex-wrap: wrap; gap: .6rem 1.25rem; margin-top: 1rem; }
 .trackball-toggle { display: flex; align-items: center; gap: .45rem; font-weight: 400; }
 .trackball-toggle input { width: 1rem; min-height: 1rem; margin: 0; padding: 0; }

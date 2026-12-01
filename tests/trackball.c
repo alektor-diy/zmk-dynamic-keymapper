@@ -15,12 +15,24 @@ int main(void) {
     settings.move_div = 0;
     assert(!zdkm_trackball_valid(&settings, 3));
     settings = zdkm_trackball_defaults();
-    settings.scroll_mul = 17;
+    settings.scroll_mul = ZDKM_TRACKBALL_RATIO_MAX + 1;
     assert(!zdkm_trackball_valid(&settings, 3));
 
+    /* Every tenth through 3.0 is representable without approximation. */
+    for (int numerator = 1; numerator <= 30; ++numerator) {
+        settings = (struct zdkm_trackball_settings){numerator, 10, numerator, 10, 0};
+        assert(zdkm_trackball_valid(&settings, 3));
+        for (int direction = -1; direction <= 1; direction += 2) {
+            int32_t fraction = 0, sum = 0;
+            for (int i = 0; i < 10; ++i)
+                sum += zdkm_trackball_scale(direction, numerator, 10, false, &fraction);
+            assert(sum == direction * numerator);
+            assert(fraction == 0);
+        }
+    }
     /* Small slow movements must accumulate instead of disappearing, in either direction. */
     for (int direction = -1; direction <= 1; direction += 2) {
-        for (int divisor = 1; divisor <= 16; ++divisor) {
+        for (int divisor = 1; divisor <= ZDKM_TRACKBALL_RATIO_MAX; ++divisor) {
             int32_t remainder = 0;
             int32_t sum = 0;
             for (int i = 0; i < 160; ++i)

@@ -1,7 +1,7 @@
-import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=auto-trackball";
+import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=trackball-tenths-3";
 import { decodeMacroStep, encodeMacroStep, validMacroSteps } from "./keycodes.js?v=bt-actions";
 import { isBluetoothAction } from "./bluetooth.js";
-import { validTrackballSettings } from "./trackball.js?v=auto-trackball";
+import { validTrackballSettings } from "./trackball.js?v=trackball-tenths-3";
 
 const format = "zmk-dynamic-keymapper";
 const version = 1;

@@ -11,6 +11,7 @@
 #define ZDKM_TRACKBALL_SWAP_XY 4
 #define ZDKM_TRACKBALL_INVERT_H 8
 #define ZDKM_TRACKBALL_INVERT_V 16
+#define ZDKM_TRACKBALL_RATIO_MAX 30
 
 struct zdkm_trackball_settings {
     uint8_t move_mul;
@@ -25,8 +26,8 @@ static inline struct zdkm_trackball_settings zdkm_trackball_defaults(void) {
 }
 
 static inline bool zdkm_trackball_valid(const struct zdkm_trackball_settings *s, uint8_t mode) {
-    return s->move_mul >= 1 && s->move_mul <= 16 && s->move_div >= 1 && s->move_div <= 16 &&
-           s->scroll_mul >= 1 && s->scroll_mul <= 16 && s->scroll_div >= 1 && s->scroll_div <= 16 &&
+    return s->move_mul >= 1 && s->move_mul <= ZDKM_TRACKBALL_RATIO_MAX && s->move_div >= 1 && s->move_div <= ZDKM_TRACKBALL_RATIO_MAX &&
+           s->scroll_mul >= 1 && s->scroll_mul <= ZDKM_TRACKBALL_RATIO_MAX && s->scroll_div >= 1 && s->scroll_div <= ZDKM_TRACKBALL_RATIO_MAX &&
            !(s->flags & ~31) &&
            ((mode & ZDKM_TRACKBALL_POINTER) ||
             (s->move_mul == 1 && s->move_div == 1 && !(s->flags & 7))) &&

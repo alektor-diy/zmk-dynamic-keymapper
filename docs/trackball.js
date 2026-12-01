@@ -3,7 +3,7 @@ export const sameTrackballSettings = (a, b) => a.length === b.length && a.every(
 
 export function validTrackballSettings(values, mode) {
   return Array.isArray(values) && values.length === 5 &&
-    values.every((value, i) => Number.isInteger(value) && value >= (i === 4 ? 0 : 1) && value <= (i === 4 ? 31 : 16)) &&
+    values.every((value, i) => Number.isInteger(value) && value >= (i === 4 ? 0 : 1) && value <= (i === 4 ? 31 : 30)) &&
     Boolean(mode & 1 || values[0] === 1 && values[1] === 1 && !(values[4] & 7)) &&
     Boolean(mode & 2 || values[2] === 1 && values[3] === 1 && !(values[4] & 24));
 }
@@ -65,25 +65,62 @@ export function setupTrackballs({ elements, state, run, notice }) {
   }
 
   function ratio(item, title, offset) {
-    const label = document.createElement("label");
+    const label = document.createElement("div");
     label.className = "trackball-field";
-    label.append(document.createTextNode(title));
-    const select = document.createElement("select");
-    select.setAttribute("aria-label", `${item.label}：${title}`);
-    const presets = [[1, 16], [1, 8], [1, 4], [1, 2], [3, 4], [1, 1], [5, 4], [3, 2], [2, 1], [3, 1], [4, 1], [8, 1], [16, 1]];
-    const current = item.current.slice(offset, offset + 2);
-    if (!presets.some(pair => pair.every((value, i) => value === current[i]))) presets.push(current);
-    for (const [mul, div] of presets) {
-      const value = `${mul}/${div}`;
-      select.add(new Option(`${Number((mul / div).toFixed(4))} 倍${mul === div ? "（基準）" : ""}`, value,
-        false, value === current.join("/")));
+    const heading = document.createElement("span");
+    heading.textContent = title;
+    const slider = document.createElement("input");
+    slider.type = "range";
+    const number = document.createElement("input");
+    number.type = "number";
+    for (const input of [slider, number]) {
+      input.min = "0.1";
+      input.max = "3";
+      input.step = "0.1";
+      input.setAttribute("aria-label", `${item.label}：${title}${input === slider ? "（スライダー）" : "（倍率）"}`);
     }
-    select.addEventListener("change", () => {
+    const current = item.current[offset] / item.current[offset + 1];
+    number.value = String(Number(current.toFixed(4)));
+    slider.value = String(Math.max(0.1, Math.min(3, Math.round(current * 10) / 10)));
+    const unit = document.createElement("span");
+    unit.textContent = "倍";
+    const entry = document.createElement("div");
+    entry.className = "trackball-ratio-number";
+    entry.append(number, unit);
+    const hint = document.createElement("small");
+    hint.className = "trackball-ratio-hint";
+    hint.textContent = "0.1〜3.0倍・0.1刻み（1.0倍が基準）";
+    if (current < 0.1 || current > 3 || Math.abs(current * 10 - Math.round(current * 10)) > 1e-8) {
+      hint.textContent += `。現在の倍率 ${number.value}倍は、操作するまで維持します。`;
+    }
+    function apply(input) {
+      const value = Number(input.value);
+      const tenths = Math.round(value * 10);
+      const valid = input.value.trim() !== "" && Number.isFinite(value) && value >= 0.1 && value <= 3 &&
+        Math.abs(value * 10 - tenths) < 1e-8;
+      input.setCustomValidity(valid ? "" : "0.1〜3.0倍の範囲で、0.1刻みで入力してください。");
+      if (!valid) { input.reportValidity(); return; }
+      number.value = (tenths / 10).toFixed(1);
+      number.setCustomValidity("");
+      slider.value = number.value;
+      hint.textContent = "0.1〜3.0倍・0.1刻み（1.0倍が基準）";
+      let mul = tenths, div = 10;
+      for (let factor = Math.min(mul, div); factor > 1; --factor) {
+        if (mul % factor === 0 && div % factor === 0) { mul /= factor; div /= factor; break; }
+      }
       const values = [...item.current];
-      values.splice(offset, 2, ...select.value.split("/").map(Number));
+      values.splice(offset, 2, mul, div);
+      if (sameTrackballSettings(values, item.current)) return;
       preview(item, values);
+    }
+    slider.addEventListener("input", () => {
+      number.value = Number(slider.value).toFixed(1);
+      number.setCustomValidity("");
     });
-    label.append(select);
+    slider.addEventListener("change", () => apply(slider));
+    number.addEventListener("input", () => number.setCustomValidity(""));
+    number.addEventListener("change", () => apply(number));
+    label.append(heading, slider, entry, hint);
     return label;
   }
 
