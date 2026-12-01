@@ -38,11 +38,8 @@ button:disabled { cursor: default; opacity: .48; }
 .brand { display: flex; align-items: center; gap: .8rem; }
 .brand strong { display: block; font-size: 1rem; }
 .brand-icon {
-  display: grid; grid-template-columns: 7px 7px; gap: 4px; place-content: center;
-  width: 34px; height: 34px; flex: 0 0 34px; background: var(--ink); border-radius: 8px;
+  display: block; width: 34px; height: 34px; flex: 0 0 34px;
 }
-.brand-icon i { width: 7px; height: 7px; background: #fff; border-radius: 2px; }
-.brand-icon i:last-child { background: var(--accent); }
 .connection { gap: .7rem; }
 .connection-info { display: grid; gap: .15rem; justify-items: start; padding-inline-end: .45rem; }
 #connection-target { color: var(--muted); font-size: .75rem; padding-inline-start: 1rem; overflow-wrap: anywhere; }
