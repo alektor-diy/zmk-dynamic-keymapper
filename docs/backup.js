@@ -1,7 +1,7 @@
-import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=trackball";
+import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=auto-trackball";
 import { decodeMacroStep, encodeMacroStep, validMacroSteps } from "./keycodes.js?v=bt-actions";
 import { isBluetoothAction } from "./bluetooth.js";
-import { validTrackballSettings } from "./trackball.js?v=trackball";
+import { validTrackballSettings } from "./trackball.js?v=auto-trackball";
 
 const format = "zmk-dynamic-keymapper";
 const version = 1;
@@ -83,7 +83,7 @@ export async function captureBackup(device, context, progress) {
       (behavior.operations ?? []).map(({ value, profileCount, name }) => [value, profileCount, name]),
     ]),
   };
-  if (trackballItems.length) compatibility.trackballs = trackballItems.map(({ id, mode }) => [id, mode]);
+  if (trackballItems.length) compatibility.trackballs = trackballItems.map(({ id, mode, label }) => [id, mode, label]);
   const trackballs = trackballItems.map(({ id, saved }) => ({ id, values: [...saved] }));
   const backup = { format, version, compatibility, extendedKeys: Boolean(caps.extendedKeys),
     keyRanges: caps.keyRanges ?? null, bluetoothActions: [...(caps.bluetooth?.keys() ?? [])],
