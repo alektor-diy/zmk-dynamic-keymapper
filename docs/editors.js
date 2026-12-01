@@ -1,7 +1,8 @@
 import { fillKeycap, fullSizeKeys, keycodes, keycodeText, packUsage, unpackUsage,
   encodeMacroStep, validMacroSteps, setUsageValue, groupExtraKeys } from "./keycodes.js?v=bt-actions";
-import { ConnectionError, supportsUsage } from "./serial.js?v=key-test-lock";
+import { ConnectionError, supportsUsage } from "./serial.js?v=trackball";
 import { bluetoothActionLabel, isBluetoothAction } from "./bluetooth.js";
+import { setupTrackballs } from "./trackball.js?v=trackball";
 
 const operationLabels = new Map([
   ["Next Profile", "次のプロファイルへ"],
@@ -17,7 +18,7 @@ const operationLabels = new Map([
 const operationLabel = operation => operationLabels.get(operation.name) ?? operation.name;
 
 const MACRO_OPERATIONS = ["タップ", "押す", "離す", "待つ"];
-const PAGES = ["keymap", "combos", "macros"];
+const PAGES = ["keymap", "combos", "macros", "trackball"];
 const LAYOUT_SETTING = "zdkm-keyboard-layout";
 const nameEncoder = new TextEncoder();
 const supportsRichSelect = CSS.supports("appearance", "base-select") && CSS.supports("selector(::picker(select))");
@@ -104,6 +105,7 @@ function keySequence(keys) {
 }
 
 export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice, state }) {
+  const trackballs = setupTrackballs({ elements, state, run, notice });
   let page = "keymap";
   let keyboardLayout = "us";
   try {
@@ -169,7 +171,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
   }
 
   function hasDraft() {
-    return mapDirty() || macroHasDraft() || layerNameDirty();
+    return mapDirty() || macroHasDraft() || layerNameDirty() || trackballs.hasDraft();
   }
 
   function markNavDraft(pageName, marker, name, dirty) {
@@ -232,7 +234,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
 
   function refresh() {
     const { device, busy, info } = state();
-    const available = !!device && (page === "combos" || (!!features && info?.status !== "loading"));
+    const available = !!device && (page === "combos" || page === "trackball" || (!!features && info?.status !== "loading"));
     for (const name of PAGES) {
       const control = elements[`show-${name}`];
       control.setAttribute("aria-pressed", String(name === page));
@@ -246,6 +248,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
         "キーボードの設定を読み込み中です。コンボ画面で再読み込みしてください。";
 
     const enabled = editable();
+    trackballs.refresh();
     elements["map-refresh"].disabled = !enabled;
     elements["rename-layer"].hidden = !features?.layerNameBytes;
     elements["rename-layer"].disabled = !enabled || layer === null;
@@ -299,7 +302,8 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     }
   }
 
-  function setConnection(capabilities, layout, count, encoderLayout = [], outputCaps = null) {
+  function setConnection(capabilities, layout, count, encoderLayout = [], outputCaps = null, trackballItems = []) {
+    trackballs.setConnection(trackballItems);
     if (elements["usage-picker"].open) elements["usage-picker"].close();
     usageSelect = null;
     keyCaps = outputCaps;

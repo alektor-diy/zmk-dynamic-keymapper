@@ -16,6 +16,7 @@
 #include "keymap.h"
 #include "macro.h"
 #include "runtime.h"
+#include "trackball.h"
 
 LOG_MODULE_DECLARE(zdkm);
 
@@ -436,6 +437,46 @@ static bool process_editor_command(const char *operation, char *cursor, const ch
             else zdkm_key_test_stop();
             snprintk(response, sizeof(response), "OK %s", operation);
         }
+    } else if (strcmp(operation, "TRACKBALLS") == 0) {
+        if (take_word(&cursor)) goto invalid;
+        snprintk(response, sizeof(response), "OK TRACKBALLS %u", (unsigned int)zdkm_trackball_count());
+    } else if (strcmp(operation, "TRACKBALL") == 0) {
+        struct zdkm_trackball_info item;
+        if (!take_number(&cursor, UINT8_MAX, &index) || take_word(&cursor)) goto invalid;
+        if (zdkm_trackball_get(index, &item)) goto invalid;
+        snprintk(response, sizeof(response), "OK TRACKBALL %u %u %u %u %u %u %u %u %u %u %u %u %s",
+                 item.id, item.mode, item.saved.move_mul, item.saved.move_div,
+                 item.saved.scroll_mul, item.saved.scroll_div, item.saved.flags,
+                 item.current.move_mul, item.current.move_div, item.current.scroll_mul,
+                 item.current.scroll_div, item.current.flags, line_label(item.label, "Trackball"));
+    } else if (strcmp(operation, "TRACKBALLSET") == 0 ||
+               strcmp(operation, "TRACKBALLPREVIEW") == 0 ||
+               strcmp(operation, "TRACKBALLCHECK") == 0 ||
+               strcmp(operation, "TRACKBALLREVERT") == 0) {
+        if (!take_number(&cursor, UINT8_MAX, &index)) goto invalid;
+        bool revert = strcmp(operation, "TRACKBALLREVERT") == 0;
+        bool persist = strcmp(operation, "TRACKBALLSET") == 0;
+        struct zdkm_trackball_settings settings;
+        if (!revert) {
+            uint16_t values[5];
+            for (size_t i = 0; i < ARRAY_SIZE(values); ++i) {
+                if (!take_number(&cursor, i == 4 ? 31 : 16, &values[i])) goto invalid;
+            }
+            settings = (struct zdkm_trackball_settings){values[0], values[1], values[2], values[3], values[4]};
+        }
+        if (take_word(&cursor)) goto invalid;
+        if (strcmp(operation, "TRACKBALLCHECK") == 0) {
+            send_check_result(zdkm_trackball_check(index, &settings));
+            return true;
+        }
+        if (!auth_state(true, token)) {
+            send_line("ERR LOCKED");
+            return true;
+        }
+        int err = revert ? zdkm_trackball_revert(index) : zdkm_trackball_set(index, &settings, persist);
+        if (err || persist) send_edit_result(err);
+        else send_line("OK APPLIED");
+        return true;
     } else if (strcmp(operation, "ENCODERS") == 0) {
         if (take_word(&cursor)) goto invalid;
         snprintk(response, sizeof(response), "OK ENCODERS %u", zdkm_encoder_count());

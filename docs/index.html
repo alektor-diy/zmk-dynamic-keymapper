@@ -6,9 +6,9 @@
   <meta name="color-scheme" content="light">
   <meta name="description" content="ZMK のキーマップ、コンボ、マクロを USB 接続で編集します。">
   <title>ZMK Dynamic Keymapper</title>
-  <link rel="stylesheet" href="./styles.css?v=unlock-guide">
+  <link rel="stylesheet" href="./styles.css?v=trackball">
   <script type="module">
-    import("./app.js?v=key-test-lock").catch(error => {
+    import("./app.js?v=trackball").catch(error => {
       console.error("ZDKM failed to start", error);
       document.getElementById("connection-state").textContent = "GUI の起動に失敗";
       const notice = document.getElementById("notice");
@@ -37,6 +37,7 @@
         <button id="show-keymap" type="button" aria-pressed="true" aria-controls="keymap-panel">キーマップ<span id="map-nav-dirty" class="nav-dirty" aria-hidden="true" hidden></span></button>
         <button id="show-combos" type="button" aria-pressed="false" aria-controls="combos-panel">コンボ<span id="combo-nav-dirty" class="nav-dirty" aria-hidden="true" hidden></span></button>
         <button id="show-macros" type="button" aria-pressed="false" aria-controls="macros-panel">マクロ<span id="macro-nav-dirty" class="nav-dirty" aria-hidden="true" hidden></span></button>
+        <button id="show-trackball" type="button" aria-pressed="false" aria-controls="trackball-panel">トラックボール<span id="trackball-nav-dirty" class="nav-dirty" aria-hidden="true" hidden></span></button>
         <button id="show-key-test" type="button" aria-haspopup="dialog" aria-controls="key-test-dialog" disabled>キーテスト</button>
       </nav>
       <div class="row-actions backup-actions" role="group" aria-label="設定ファイル">
@@ -235,6 +236,21 @@
           <p id="macro-result" class="notice detail-result" role="status" hidden></p>
         </section>
       </div>
+    </section>
+    <section id="trackball-panel" aria-labelledby="trackball-heading" hidden>
+      <div class="page-heading">
+        <h1 id="trackball-heading">トラックボール</h1>
+        <p>カーソルとスクロールの速度・方向を調整します。</p>
+      </div>
+      <p id="trackball-empty" class="list-empty">このキーボードには設定できるトラックボールがありません。</p>
+      <div id="trackball-list" class="trackball-list" hidden></div>
+      <div id="trackball-actions" class="form-actions" hidden>
+        <button id="trackball-save" class="primary" type="button">設定を保存</button>
+        <button id="trackball-cancel" class="secondary" type="button">保存済みに戻す</button>
+        <button id="trackball-refresh" class="secondary" type="button">再読み込み</button>
+        <span id="trackball-draft-state" class="draft-state" role="status" hidden></span>
+      </div>
+      <p id="trackball-result" class="notice" role="status" hidden></p>
     </section>
   </main>
 

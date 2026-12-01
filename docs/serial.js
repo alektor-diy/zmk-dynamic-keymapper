@@ -1,5 +1,6 @@
 import { decodeMacroStep, unpackUsage } from "./keycodes.js?v=bt-actions";
 import { bluetoothActions, isBluetoothAction } from "./bluetooth.js";
+import { validTrackballSettings } from "./trackball.js?v=trackball";
 
 export const lastUnlockMessage =
   "最後の &zdkm_unlock キーは保護されています。変更するには、先に別のキーに &zdkm_unlock を割り当ててください。";
@@ -363,6 +364,40 @@ export class SerialDevice {
     await this.request(`WRITE ${this.sessionToken} KEYTESTSTOP`, ["KEYTESTSTOP"]);
   }
 
+  async trackballs() {
+    let count;
+    try {
+      const { values } = await this.request("TRACKBALLS", ["TRACKBALLS"], 1);
+      count = integer(values[0], 0, 256);
+    } catch (error) {
+      if (error instanceof ProtocolError && error.code === "UNKNOWN") return [];
+      throw error;
+    }
+    const items = [];
+    for (let index = 0; index < count; ++index) {
+      const { values } = await this.request(`TRACKBALL ${index}`, ["TRACKBALL"], null);
+      const id = integer(values[0], 0, 255);
+      const mode = integer(values[1], 1, 3);
+      const saved = values.slice(2, 7).map(value => integer(value, 0, 31));
+      const current = values.slice(7, 12).map(value => integer(value, 0, 31));
+      const label = values.slice(12).join(" ");
+      if (!label || items.some(item => item.id === id) ||
+          !validTrackballSettings(saved, mode) || !validTrackballSettings(current, mode)) {
+        throw new ConnectionError("Invalid trackball settings response.");
+      }
+      items.push({ id, mode, label, saved, current });
+    }
+    return items;
+  }
+
+  async previewTrackball(id, values, notify) {
+    await this.write(`TRACKBALLPREVIEW ${id} ${values.join(" ")}`, notify, "APPLIED");
+  }
+
+  async revertTrackball(id, notify) {
+    await this.write(`TRACKBALLREVERT ${id}`, notify, "APPLIED");
+  }
+
   async encoderLayout() {
     try {
       const { values: [value] } = await this.request("ENCODERS", ["ENCODERS"], 1);
@@ -474,16 +509,20 @@ export class SerialDevice {
     await this.waitForUnlock(`SESSIONAUTH ${token}`, this.sessionWaitUnlimited ? Infinity : LEGACY_UNLOCK_TIMEOUT);
   }
 
-  async save(command, notify) {
+  async write(command, notify, expected = "SAVED") {
     if (await this.supportsSessionUnlock()) {
       await this.unlockSession(notify);
-      await this.request(`WRITE ${this.sessionToken} ${command}`, ["SAVED"]);
+      await this.request(`WRITE ${this.sessionToken} ${command}`, [expected]);
     } else {
       await this.request("ARM", ["ARMED"]);
       notify("20秒以内にキーボードの ZDKM 解除キーを押してください。");
       await this.waitForUnlock("AUTH");
-      await this.request(command, ["SAVED"]);
+      await this.request(command, [expected]);
     }
+  }
+
+  async save(command, notify) {
+    await this.write(command, notify);
     notify("保存しました。すべてのキーを離すと適用されます。", "saved");
   }
 
