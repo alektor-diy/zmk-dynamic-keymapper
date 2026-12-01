@@ -87,6 +87,9 @@ test("backup excludes unsaved previews and restores only changed persistent sett
   const missing = structuredClone(before);
   delete missing.settings.trackballs;
   assert.throws(() => planRestore(after, missing));
+  const differentPath = structuredClone(before);
+  differentPath.compatibility.trackballs[0][2] = "/a/different/listener";
+  assert.throws(() => planRestore(after, differentPath));
 });
 
 test("backups remain compatible on keyboards without registered processors", async () => {

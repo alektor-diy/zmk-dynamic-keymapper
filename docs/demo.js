@@ -1,6 +1,6 @@
 import { decodeMacroStep } from "./keycodes.js?v=bt-actions";
 import { bluetoothActions } from "./bluetooth.js";
-import { defaultTrackballSettings, validTrackballSettings } from "./trackball.js?v=trackball";
+import { defaultTrackballSettings, validTrackballSettings } from "./trackball.js?v=auto-trackball";
 
 const KEY_PRESS = 1;
 const MACRO = 2;

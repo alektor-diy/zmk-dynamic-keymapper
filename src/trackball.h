@@ -18,4 +18,9 @@ int zdkm_trackball_check(uint8_t id, const struct zdkm_trackball_settings *setti
 int zdkm_trackball_set(uint8_t id, const struct zdkm_trackball_settings *settings, bool persist);
 int zdkm_trackball_revert(uint8_t id);
 
+struct input_event;
+void zdkm_trackball_begin(uint8_t id);
+void zdkm_trackball_adjust(uint8_t id, struct input_event *event);
+void zdkm_trackball_end(uint8_t id, bool sync);
+
 #endif
