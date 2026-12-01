@@ -1,6 +1,4 @@
-# zmk-dynamic-keymapper
-
-[トラックボール設定の組み込み手順](docs/trackball-setup.md)
+# zmk-dynamic-keymapper 
 
 ZMK 向けの動的設定モジュールです。  
 Web GUI 上で動的にキーマップ、コンボ、マクロを編集できます。  
@@ -38,9 +36,4 @@ v0.4での動作は未確認です。
 
 ## Web GUI
 
-Chrome または Edge で [ZMK Dynamic Keymapper](https://alektor-diy.github.io/zmk-dynamic-keymapper/) を開き、`USB で接続` から ZDKM 専用の USB ポートを選びます。  
-解除ダイアログでは、キーボードから読み取ったキーマップを使い、ベースレイヤーから解除する手順を案内します。青いキーでレイヤーを切り替え、黄色の `&zdkm_unlock` キーを押します。標準の `&mo`、`&lt`、`&tog`、`&to` を使う経路を検索し、経路が見つからない場合は解除キーのレイヤーと位置を表示します。
-
-別のキーに `&zdkm_unlock` が残っていれば、解除キーを変更できます。1つしかない場合は、先に別のキーにも `&zdkm_unlock` を割り当てて保存してください。
-
-接続後に「キーテスト」を開くと、押しているキーと反応済みのキーを物理配列で確認できます。レイヤー切替キーや `&zdkm_unlock` も確認できます。テスト中はページに届いたキー操作を無効にします。「テストを終了」はクリックまたはタップしてください。別のタブに移ると計測が一時停止し、戻ると結果を保持したまま再開します。OS やブラウザーが直接処理するショートカットは動作する場合があります。キーテストには、この機能を含むファームウェアが必要です。分割キーボードでは central 側を更新してください。
+Chrome または Edge で [ZMK Dynamic Keymapper](https://alektor-diy.github.io/zmk-dynamic-keymapper/) を開きます。
