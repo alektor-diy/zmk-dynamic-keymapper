@@ -1,8 +1,8 @@
-import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=trackball-tenths-3";
-import { setupEditors } from "./editors.js?v=trackball-tenths-3";
+import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=macros-128-1";
+import { setupEditors } from "./editors.js?v=macros-128-1";
 import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=bt-actions";
-import { DemoDevice } from "./demo.js?v=trackball-tenths-3";
-import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=trackball-tenths-3";
+import { DemoDevice } from "./demo.js?v=macros-128-1";
+import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=macros-128-1";
 import { bluetoothActionLabel } from "./bluetooth.js";
 import { findUnlockRoutes } from "./unlock-guide.js";
 

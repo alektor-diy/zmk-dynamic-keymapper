@@ -280,6 +280,9 @@ footer { margin-top: 1.4rem; font-size: .875rem; color: var(--muted); line-heigh
 #macro-delete { margin-inline-start: auto; }
 .macro-wait { display: flex; align-items: center; gap: .45rem; min-width: 0; color: var(--muted); font-size: .875rem; }
 .macro-steps { display: grid; gap: .5rem; margin: 0; padding-inline-start: 1.75rem; }
+#macro-interval-field { margin-bottom: 1rem; }
+#macro-interval { display: block; max-width: 12rem; margin-top: .35rem; }
+#macro-interval-help { display: block; margin-top: .35rem; color: var(--muted); font-size: .8rem; font-weight: 400; }
 .macro-step::marker { color: var(--muted); font-variant-numeric: tabular-nums; }
 .macro-step > div {
   display: grid; grid-template-columns: minmax(7rem, 1fr) minmax(7rem, 2fr) auto;

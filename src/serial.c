@@ -24,12 +24,14 @@ LOG_MODULE_DECLARE(zdkm);
 #define SESSION_TOKEN_LENGTH 32
 #define LAYER_NAME_BYTES MIN(CONFIG_ZMK_KEYMAP_LAYER_NAME_MAX_LEN - 1, 73)
 #define POSITION_BITMAP_BYTES 32
+/* Decimal uint32 steps need at most 11 bytes each, including the separator. */
+#define SERIAL_LINE_MAX (48 + 11 * ZDKM_MACRO_STEPS)
 
 BUILD_ASSERT(DT_HAS_CHOSEN(zdkm_uart), "zdkm: enable the zdkm-usb snippet");
 static const struct device *const uart = DEVICE_DT_GET(DT_CHOSEN(zdkm_uart));
 
 struct command {
-    char line[224 + sizeof("WRITE ") - 1 + SESSION_TOKEN_LENGTH + 1];
+    char line[SERIAL_LINE_MAX + sizeof("WRITE ") - 1 + SESSION_TOKEN_LENGTH + 1];
 };
 
 K_MSGQ_DEFINE(commands, sizeof(struct command), 2, 1);
@@ -391,7 +393,8 @@ static bool valid_layer_name(const uint8_t *name, size_t len) {
 }
 
 static bool process_editor_command(const char *operation, char *cursor, const char *token) {
-    char response[224];
+    /* Only the serial worker uses this buffer; keep large frames off its stack. */
+    static char response[SERIAL_LINE_MAX];
     uint16_t index;
     if (strcmp(operation, "BACKUPID") == 0) {
         if (take_word(&cursor)) goto invalid;
@@ -403,6 +406,9 @@ static bool process_editor_command(const char *operation, char *cursor, const ch
                  (unsigned int)zdkm_behavior_count(), ZDKM_MACRO_SLOTS, ZDKM_MACRO_STEPS,
                  zmk_behavior_get_local_id(DEVICE_DT_NAME(DT_NODELABEL(kp))),
                  zmk_behavior_get_local_id(DEVICE_DT_NAME(DT_NODELABEL(zdkm_macro))));
+    } else if (strcmp(operation, "MACROCONFIG") == 0) {
+        if (take_word(&cursor)) goto invalid;
+        snprintk(response, sizeof(response), "OK MACROCONFIG %u", ZDKM_MACRO_MAX_WAIT);
     } else if (strcmp(operation, "UNLOCKKEYS") == 0) {
         if (!take_number(&cursor, zdkm_layer_count() - 1, &index) || take_word(&cursor)) goto invalid;
         uint8_t positions[POSITION_BITMAP_BYTES] = {0};
@@ -600,11 +606,14 @@ static bool process_editor_command(const char *operation, char *cursor, const ch
         snprintk(response, sizeof(response), "OK BIND %u %u %u",
                  binding ? zmk_behavior_get_local_id(binding->behavior_dev) : UINT16_MAX,
                  binding ? (unsigned int)binding->param1 : 0, binding ? (unsigned int)binding->param2 : 0);
-    } else if (strcmp(operation, "MACRO") == 0 || strcmp(operation, "MACROSET") == 0) {
-        struct zdkm_macro macro = {0};
+    } else if (strcmp(operation, "MACRO") == 0 || strcmp(operation, "MACROSET") == 0 ||
+               strcmp(operation, "MACRO2") == 0 || strcmp(operation, "MACROSET2") == 0) {
+        struct zdkm_macro macro = {.interval_ms = ZDKM_MACRO_DEFAULT_INTERVAL};
+        bool timed = strcmp(operation, "MACRO2") == 0 || strcmp(operation, "MACROSET2") == 0;
         if (!take_number(&cursor, ZDKM_MACRO_SLOTS - 1, &index)) goto invalid;
-        if (strcmp(operation, "MACROSET") == 0) {
+        if (strcmp(operation, "MACROSET") == 0 || strcmp(operation, "MACROSET2") == 0) {
             uint16_t count;
+            if (timed && !take_number(&cursor, ZDKM_MACRO_MAX_WAIT, &macro.interval_ms)) goto invalid;
             if (!take_number(&cursor, ZDKM_MACRO_STEPS, &count)) goto invalid;
             macro.count = count;
             for (size_t i = 0; i < count; ++i) {
@@ -620,10 +629,11 @@ static bool process_editor_command(const char *operation, char *cursor, const ch
         }
         if (take_word(&cursor)) goto invalid;
         if (zdkm_macro_get(index, &macro) < 0) {
-            send_line("OK MACRO INVALID");
+            send_line(timed ? "OK MACRO2 INVALID" : "OK MACRO INVALID");
             return true;
         }
-        size_t used = snprintk(response, sizeof(response), "OK MACRO %u", macro.count);
+        size_t used = timed ? snprintk(response, sizeof(response), "OK MACRO2 %u %u", macro.count, macro.interval_ms) :
+                              snprintk(response, sizeof(response), "OK MACRO %u", macro.count);
         for (size_t i = 0; i < macro.count; ++i) {
             used += snprintk(response + used, sizeof(response) - used, " %u", (unsigned int)macro.steps[i]);
         }
@@ -827,7 +837,7 @@ static void command_worker(void *arg1, void *arg2, void *arg3) {
     }
     uart_irq_rx_enable(uart);
     for (;;) {
-        struct command command;
+        static struct command command;
         k_timeout_t wait = auth_needs_port_check() ? K_MSEC(50) : K_FOREVER;
         int err = k_msgq_get(&commands, &command, wait);
         if (!port_open()) {
@@ -838,4 +848,4 @@ static void command_worker(void *arg1, void *arg2, void *arg3) {
     }
 }
 
-K_THREAD_DEFINE(zdkm_serial, 2048, command_worker, NULL, NULL, NULL, K_PRIO_PREEMPT(8), 0, 0);
+K_THREAD_DEFINE(zdkm_serial, 4096, command_worker, NULL, NULL, NULL, K_PRIO_PREEMPT(8), 0, 0);

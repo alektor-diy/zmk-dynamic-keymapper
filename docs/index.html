@@ -7,9 +7,9 @@
   <meta name="description" content="ZMK のキーマップ、コンボ、マクロを USB 接続で編集します。">
   <title>ZMK Dynamic Keymapper</title>
   <link rel="icon" type="image/svg+xml" href="./zdkm-icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=zdkm-icon-1">
+  <link rel="stylesheet" href="./styles.css?v=macros-128-1">
   <script type="module">
-    import("./app.js?v=trackball-tenths-3").catch(error => {
+    import("./app.js?v=macros-128-1").catch(error => {
       console.error("ZDKM failed to start", error);
       document.getElementById("connection-state").textContent = "GUI の起動に失敗";
       const notice = document.getElementById("notice");
@@ -226,6 +226,10 @@
           </div>
           <p id="macro-status" class="list-empty" hidden></p>
           <form id="macro-form" class="editor-form" hidden>
+            <label id="macro-interval-field" hidden>手順間隔（ms）
+              <input id="macro-interval" type="number" min="0" max="5000" step="1" value="20" required aria-describedby="macro-interval-help">
+              <span id="macro-interval-help">操作の完了後、次の手順まで待つ時間です。「待つ」手順は指定した時間だけ待ちます。</span>
+            </label>
             <ol id="macro-steps" class="macro-steps" aria-label="実行する手順"></ol>
             <button id="macro-add" class="secondary" type="button">＋ 手順を追加</button>
             <div class="form-actions detail-actions">

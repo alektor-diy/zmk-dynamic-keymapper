@@ -133,12 +133,12 @@ export class SerialDevice {
   async readLine() {
     for (;;) {
       const end = this.buffer.indexOf("\n");
-      if (end >= 0 && end <= 224) {
+      if (end >= 0 && end <= 1456) {
         const line = this.buffer.slice(0, end).trim();
         this.buffer = this.buffer.slice(end + 1);
         return line;
       }
-      if (this.buffer.length > 224) throw new ConnectionError("USB から長すぎる応答を受信しました。");
+      if (this.buffer.length > 1456) throw new ConnectionError("USB から長すぎる応答を受信しました。");
       const { value, done } = await this.reader.read();
       if (done) throw new ConnectionError("USB 接続が終了しました。");
       this.buffer += this.decoder.decode(value, { stream: true });
@@ -206,7 +206,15 @@ export class SerialDevice {
     try {
       const { values } = await this.request("FEATURES", ["FEATURES"], 5);
       const [behaviorCount, macroSlots, macroSteps, keyPress, macro] = values.map((value, i) =>
-        integer(value, i < 3 ? 1 : 0, [65535, 8, 16, 65534, 65534][i]));
+        integer(value, i < 3 ? 1 : 0, [65535, 8, 128, 65534, 65534][i]));
+      let macroIntervalMax = 0;
+      try {
+        const config = await this.request("MACROCONFIG", ["MACROCONFIG"], 1);
+        macroIntervalMax = integer(config.values[0], 1, 5000);
+      } catch (error) {
+        if (!(error instanceof ProtocolError && error.code === "UNKNOWN")) throw error;
+      }
+      this.macroIntervalMax = macroIntervalMax;
       let layerNameBytes = 0;
       try {
         const info = await this.request("LAYEREDIT", ["LAYEREDIT"], 1);
@@ -214,7 +222,7 @@ export class SerialDevice {
       } catch (error) {
         if (!(error instanceof ProtocolError && error.code === "UNKNOWN")) throw error;
       }
-      return { behaviorCount, macroSlots, macroSteps, keyPress, macro, layerNameBytes };
+      return { behaviorCount, macroSlots, macroSteps, keyPress, macro, layerNameBytes, macroIntervalMax };
     } catch (error) {
       if (error instanceof ProtocolError && error.code === "UNKNOWN") return null;
       throw error;
@@ -417,16 +425,20 @@ export class SerialDevice {
   }
 
   async macro(slot, limit) {
-    const { values: [count, ...items] } = await this.request(`MACRO ${slot}`, ["MACRO"], null);
+    const operation = this.macroIntervalMax ? "MACRO2" : "MACRO";
+    const { values: [count, ...items] } = await this.request(`${operation} ${slot}`, [operation], null);
     if (count === "INVALID" && items.length === 0) return null;
+    const intervalMs = this.macroIntervalMax ? integer(items.shift(), 0, this.macroIntervalMax) : 20;
     if (integer(count, 0, limit) !== items.length) throw new ConnectionError("無効なマクロを受信しました。");
-    return items.map(item => {
+    const steps = items.map(item => {
       const { op, value } = decodeMacroStep(integer(item, 0, 0xffffffff));
       if (op > 3 || (op === 3 ? value < 1 || value > 5000 : !isUsage(value) && !(op === 0 && isBluetoothAction(value)))) {
         throw new ConnectionError("無効なマクロ操作を受信しました。");
       }
       return { op, value };
     });
+    steps.intervalMs = intervalMs;
+    return steps;
   }
 
   async info() {
