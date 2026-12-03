@@ -570,10 +570,28 @@ export class SerialDevice {
   }
 
   async closeStreams() {
-    await this.port.setSignals({ dataTerminalReady: false }).catch(() => {});
-    await Promise.allSettled([this.reader.cancel(), this.writer.abort()]);
-    this.reader.releaseLock();
-    this.writer.releaseLock();
-    await this.port.close().catch(() => {});
+    let timer;
+    let expired = false;
+    const cleanup = async () => {
+      // Stop the outstanding read/write before issuing another USB control
+      // request. A stalled device may never complete setSignals or close.
+      await Promise.allSettled([this.reader.cancel(), this.writer.abort()]);
+      if (expired) return;
+      this.reader.releaseLock();
+      this.writer.releaseLock();
+      await this.port.setSignals({ dataTerminalReady: false }).catch(() => {});
+      if (expired) return;
+      await this.port.close();
+    };
+    try {
+      await Promise.race([cleanup(), new Promise((_, reject) => {
+        timer = setTimeout(() => {
+          expired = true;
+          reject(new ConnectionError("USB ポートの切断が完了しません。USB ケーブルを抜き差ししてから再接続してください。"));
+        }, 1500);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 }
