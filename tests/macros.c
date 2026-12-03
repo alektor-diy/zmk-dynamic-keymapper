@@ -7,6 +7,11 @@ static int read_record(void *arg, void *data, size_t len) {
     return len;
 }
 
+static int short_read(void *arg, void *data, size_t len) {
+    memcpy(data, arg, len - 1);
+    return len - 1;
+}
+
 int main(void) {
     struct zdkm_macro macro = {.count = 128, .interval_ms = 500};
     for (size_t i = 0; i < macro.count; ++i) macro.steps[i] = 4 + i % 20;
@@ -90,6 +95,22 @@ int main(void) {
     uint8_t truncated[] = {3, 1, 20, 0, 4};
     load_macro("2", sizeof(truncated), read_record, truncated);
     assert(zdkm_macro_get(2, &loaded) == -EBADMSG);
+    /* Boot/reload with every slot full uses the same bounded scratch space. */
+    macro.count = 128;
+    macro.interval_ms = 250;
+    for (int i = 0; i < 128; ++i) macro.steps[i] = 4 + i % 26;
+    assert(zdkm_macro_save(0, &macro) == 0);
+    for (int i = 0; i < ZDKM_MACRO_SLOTS; ++i) {
+        char slot[] = {'0' + i, 0};
+        load_macro(slot, saved_len, read_record, saved_record);
+        assert(zdkm_macro_get(i, &loaded) == 0);
+        assert(loaded.count == 128 && loaded.interval_ms == 250);
+        assert(memcmp(loaded.steps, macro.steps, sizeof(macro.steps)) == 0);
+    }
+    load_macro("2", saved_len, short_read, saved_record);
+    assert(zdkm_macro_get(2, &loaded) == -EBADMSG);
+    load_macro("2", saved_len, read_record, saved_record);
+    assert(zdkm_macro_get(2, &loaded) == 0 && loaded.count == 128);
     printf("Macro tests passed; struct=%zu, slots+snapshot=%zu bytes\n",
            sizeof(struct zdkm_macro), sizeof(macros) + sizeof(playing));
 }
