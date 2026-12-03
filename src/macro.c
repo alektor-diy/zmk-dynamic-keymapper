@@ -23,6 +23,12 @@ LOG_MODULE_DECLARE(zdkm);
 static struct zdkm_macro macros[ZDKM_MACRO_SLOTS];
 static uint8_t invalid_slots;
 K_MUTEX_DEFINE(macros_lock);
+/* Settings are loaded on main's small stack, not on the serial worker's stack.
+ * Serialize this scratch space separately so readers keep seeing the last
+ * complete macro until a new record has been decoded and validated. */
+K_MUTEX_DEFINE(macro_load_lock);
+static uint8_t load_record[MACRO_RECORD_MAX];
+static struct zdkm_macro load_candidate;
 
 static uint8_t step_operation(uint32_t step) {
     return step & ZDKM_PACKED_KEY ? step >> 30 : step >> 16;
@@ -116,28 +122,37 @@ int zdkm_macro_save(uint8_t slot, const struct zdkm_macro *macro) {
 static int load_macro(const char *name, size_t len, settings_read_cb read_cb, void *arg) {
     if (strlen(name) != 1 || name[0] < '0' || name[0] >= '0' + ZDKM_MACRO_SLOTS) return -ENOENT;
     uint8_t slot = name[0] - '0';
-    uint8_t record[MACRO_RECORD_MAX];
-    struct zdkm_macro macro = {.interval_ms = ZDKM_MACRO_DEFAULT_INTERVAL};
     if (len == 0) return 0;
-    if (len >= 2 && len <= sizeof(record) && read_cb(arg, record, len) == (int)len &&
+    k_mutex_lock(&macro_load_lock, K_FOREVER);
+    uint8_t *record = load_record;
+    struct zdkm_macro *macro = &load_candidate;
+    memset(macro, 0, sizeof(*macro));
+    macro->interval_ms = ZDKM_MACRO_DEFAULT_INTERVAL;
+    bool accepted = false;
+    if (len >= 2 && len <= sizeof(load_record) && read_cb(arg, record, len) == (int)len &&
         (record[0] == 1 || record[0] == 2 || record[0] == MACRO_VERSION)) {
         size_t width = record[0] == 1 ? 3 : 4;
         size_t header = record[0] == MACRO_VERSION ? 4 : 2;
-        macro.count = record[1];
-        if (macro.count <= ZDKM_MACRO_STEPS && len == header + width * macro.count) {
-            if (header == 4) macro.interval_ms = sys_get_le16(&record[2]);
-            for (size_t i = 0; i < macro.count; ++i) {
+        macro->count = record[1];
+        if (macro->count <= ZDKM_MACRO_STEPS && len == header + width * macro->count) {
+            if (header == 4) macro->interval_ms = sys_get_le16(&record[2]);
+            for (size_t i = 0; i < macro->count; ++i) {
                 const uint8_t *bytes = &record[header + width * i];
-                macro.steps[i] = width == 3 ? sys_get_le24(bytes) : sys_get_le32(bytes);
+                macro->steps[i] = width == 3 ? sys_get_le24(bytes) : sys_get_le32(bytes);
             }
-            if (valid(&macro, false)) {
-                macros[slot] = macro;
-                return 0;
-            }
+            accepted = valid(macro, false);
         }
     }
-    invalid_slots |= BIT(slot);
-    LOG_ERR("Invalid saved ZDKM macro slot %u", slot);
+    k_mutex_lock(&macros_lock, K_FOREVER);
+    if (accepted) {
+        macros[slot] = *macro;
+        invalid_slots &= ~BIT(slot);
+    } else {
+        invalid_slots |= BIT(slot);
+    }
+    k_mutex_unlock(&macros_lock);
+    k_mutex_unlock(&macro_load_lock);
+    if (!accepted) LOG_ERR("Invalid saved ZDKM macro slot %u", slot);
     return 0;
 }
 SETTINGS_STATIC_HANDLER_DEFINE(zdkm_macro, MACRO_SETTINGS, NULL, load_macro, NULL, NULL);
