@@ -1,8 +1,8 @@
-import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=macros-128-1";
-import { setupEditors } from "./editors.js?v=macros-128-1";
+import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=unlock-diagnostics-1";
+import { setupEditors } from "./editors.js?v=unlock-diagnostics-1";
 import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=bt-actions";
 import { DemoDevice } from "./demo.js?v=macros-128-1";
-import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=macros-128-1";
+import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=unlock-diagnostics-1";
 import { bluetoothActionLabel } from "./bluetooth.js";
 import { findUnlockRoutes } from "./unlock-guide.js";
 
@@ -513,14 +513,16 @@ async function unlockOnConnect(attached, version, connectionData) {
   guide.hidden = true;
   locationMessage.hidden = true;
   retry.hidden = true;
-  message.textContent = "解除キーの位置を読み込んでいます。";
+  message.textContent = "キーボードの情報を読み込んでいます。";
   dialog.returnValue = "cancel";
   dialog.showModal();
   renderState();
 
   const { count } = await attached.info();
+  message.textContent = "キーボードの対応機能を確認しています。";
   connectionData.capabilities = await attached.capabilities();
   const features = connectionData.features = await attached.editorCapabilities();
+  message.textContent = "レイヤーの一覧を読み込んでいます。";
   const layers = features ? await attached.keymapLayers(connectionData.capabilities.layerCount, features.layerNameBytes) : [];
   const bindings = new Map();
   const readBinding = async (layer, position) => {
@@ -528,11 +530,14 @@ async function unlockOnConnect(attached, version, connectionData) {
     if (!bindings.has(key)) bindings.set(key, await attached.binding(layer, position));
     return bindings.get(key);
   };
+  message.textContent = "解除キーの位置を読み込んでいます。";
   const unlockLayers = await attached.unlockLayers(layers, count, features, isCurrent, readBinding);
   if (!isCurrent()) return false;
   if (unlockLayers.length) {
+    message.textContent = "キー動作の一覧を読み込んでいます。";
     const behaviors = unlockLayers.some(layer => layer.id !== 0) ?
       await attached.keymapBehaviors(features.behaviorCount, { includeOperations: false, isCurrent }) : new Map();
+    message.textContent = "解除キーまでのレイヤー切替を確認しています。";
     const routes = await findUnlockRoutes(layers, unlockLayers, Math.min(count, 256), behaviors, readBinding, isCurrent);
     const highlighted = new Set();
     for (const layer of unlockLayers) {
@@ -550,6 +555,7 @@ async function unlockOnConnect(attached, version, connectionData) {
         }
       }
     }
+    message.textContent = "キーボードの配列を読み込んでいます。";
     const keys = await attached.layout(count, isCurrent);
     if (!isCurrent()) return false;
     connectionData.keys = keys;
