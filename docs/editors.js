@@ -1,6 +1,6 @@
 import { fillKeycap, fullSizeKeys, keycodes, keycodeText, packUsage, unpackUsage,
   encodeMacroStep, validMacroSteps, setUsageValue, groupExtraKeys } from "./keycodes.js?v=bt-actions";
-import { ConnectionError, supportsUsage } from "./serial.js?v=unlock-diagnostics-1";
+import { ConnectionError, supportsUsage } from "./serial.js?v=usb-recovery-1";
 import { bluetoothActionLabel, isBluetoothAction } from "./bluetooth.js";
 import { setupTrackballs } from "./trackball.js?v=trackball-tenths-3";
 

@@ -1,8 +1,8 @@
-import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=unlock-diagnostics-1";
-import { setupEditors } from "./editors.js?v=unlock-diagnostics-1";
+import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=usb-recovery-1";
+import { setupEditors } from "./editors.js?v=usb-recovery-1";
 import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=bt-actions";
 import { DemoDevice } from "./demo.js?v=macros-128-1";
-import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=unlock-diagnostics-1";
+import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=usb-recovery-1";
 import { bluetoothActionLabel } from "./bluetooth.js";
 import { findUnlockRoutes } from "./unlock-guide.js";
 
@@ -383,10 +383,15 @@ async function disconnect(message = "", kind = "info") {
   elements.keyboard.replaceChildren();
   renderState();
   notice(message, kind);
-  if (previous) await previous.close();
-  if (version === connectionVersion) {
-    busy = false;
-    renderState();
+  try {
+    if (previous) await previous.close();
+  } catch (error) {
+    if (version === connectionVersion) notice(`${message} ${error.message}`.trim(), "error");
+  } finally {
+    if (version === connectionVersion) {
+      busy = false;
+      renderState();
+    }
   }
 }
 

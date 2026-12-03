@@ -15,6 +15,7 @@
 #include "encoder.h"
 #include "keymap.h"
 #include "macro.h"
+#include "serial_tx.h"
 #include "runtime.h"
 #include "trackball.h"
 
@@ -150,9 +151,11 @@ static void rx_byte(uint8_t byte) {
 
 static void uart_callback(const struct device *device, void *context) {
     ARG_UNUSED(context);
-    if (!uart_irq_update(device) || !uart_irq_rx_ready(device)) {
+    if (!uart_irq_update(device)) {
         return;
     }
+    zdkm_serial_tx_irq(device);
+    if (!uart_irq_rx_ready(device)) return;
     uint8_t bytes[16];
     int count;
     do {
@@ -167,10 +170,10 @@ static void send_line(const char *line) {
     if (!port_open()) {
         return;
     }
-    while (*line) {
-        uart_poll_out(uart, *line++);
+    if (zdkm_serial_send_line(uart, line) < 0) {
+        LOG_WRN("ZDKM USB response transmission timed out");
+        clear_auth();
     }
-    uart_poll_out(uart, '\n');
 }
 
 static char *take_word(char **cursor) {
