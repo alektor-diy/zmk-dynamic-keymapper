@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { SerialDevice } from "../docs/serial.js";
+import { SerialDevice, ConnectionError } from "../docs/serial.js";
 import { DemoDevice } from "../docs/demo.js";
 import { captureBackup, planRestore } from "../docs/backup.js";
 
@@ -16,6 +16,26 @@ function serial(...lines) {
   };
   return device;
 }
+
+test("USB failures identify the unanswered read request", async () => {
+  const device = serial();
+  device.withTimeout = async () => { throw new ConnectionError("No response"); };
+  await assert.rejects(device.request("BEHAVIOR 17", ["BEHAVIOR"], null), error =>
+    error instanceof ConnectionError && error.message.includes("BEHAVIOR 17") && error.cause.message === "No response");
+  const malformed = serial("OK WRONG");
+  await assert.rejects(malformed.request("UNLOCKKEYS 2", ["UNLOCKKEYS"], 1), /UNLOCKKEYS 2/);
+});
+
+test("USB failure diagnostics do not expose session tokens or written settings", async () => {
+  const device = serial();
+  device.withTimeout = async () => { throw new ConnectionError("No response"); };
+  const token = "0123456789abcdef0123456789abcdef";
+  for (const command of [`SESSIONAUTH ${token}`, `ARMSESSION ${token}`,
+    `WRITE ${token} MACROSET2 0 500 1 123456789`, "LAYERSET 2 736563726574"]) {
+    await assert.rejects(device.request(command, ["SAVED"]), error =>
+      !error.message.includes(token) && !error.message.includes("123456789") && !error.message.includes("736563726574"));
+  }
+});
 
 test("128-step capabilities and interval support are negotiated separately", async () => {
   const device = serial("OK FEATURES 12 8 128 1 2", "OK MACROCONFIG 5000", "OK LAYEREDIT 19");

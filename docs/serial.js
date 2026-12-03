@@ -36,6 +36,16 @@ const LEGACY_UNLOCK_TIMEOUT = 20000;
 const POSITION_BITMAP_BYTES = 32;
 export const delay = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
 
+function requestLabel(command) {
+  const words = command.trim().split(/ +/);
+  if (words[0] === "WRITE") words.splice(0, 2);
+  const operation = words[0];
+  // Include only read-only numeric addresses. Never display session tokens or
+  // macro/keymap contents when reporting a failed USB request.
+  return /^(INFO|CAPS|ACTION|FEATURES|MACROCONFIG|LAYEREDIT|LAYER|UNLOCKKEYS|BEHAVIOR|BEHAVIOROPS|BIND|KEY|MACRO|MACRO2)$/.test(operation) &&
+    words.slice(1).every(word => /^\d+$/.test(word)) ? words.join(" ") : operation;
+}
+
 function integer(value, minimum, maximum) {
   const n = Number(value);
   if (!/^-?\d+$/.test(value) || !Number.isSafeInteger(n) || n < minimum || n > maximum) {
@@ -146,14 +156,20 @@ export class SerialDevice {
   }
 
   async request(command, expected, count = 0) {
-    const line = await this.withTimeout(async () => {
-      await this.writer.write(this.encoder.encode(command + "\n"));
-      return this.readLine();
-    });
+    let line;
+    try {
+      line = await this.withTimeout(async () => {
+        await this.writer.write(this.encoder.encode(command + "\n"));
+        return this.readLine();
+      });
+    } catch (error) {
+      if (!(error instanceof ConnectionError)) throw error;
+      throw new ConnectionError(`${error.message}（確認項目: ${requestLabel(command)}）`, { cause: error });
+    }
     const [kind, response, ...values] = line.split(/ +/);
     if (kind === "ERR") throw new ProtocolError(response);
     if (kind !== "OK" || !expected.includes(response) || (count !== null && values.length !== count)) {
-      throw new ConnectionError("キーボードから想定外の応答が返されました。");
+      throw new ConnectionError(`キーボードから想定外の応答が返されました。（確認項目: ${requestLabel(command)}）`);
     }
     return { response, values, line };
   }

@@ -1,4 +1,4 @@
-import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=macros-128-1";
+import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=unlock-diagnostics-1";
 import { decodeMacroStep, encodeMacroStep, validMacroSteps } from "./keycodes.js?v=bt-actions";
 import { isBluetoothAction } from "./bluetooth.js";
 import { validTrackballSettings } from "./trackball.js?v=trackball-tenths-3";
