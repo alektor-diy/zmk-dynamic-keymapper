@@ -1,4 +1,4 @@
-import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=trackball-tenths-3";
+import { delay, isUsage, lastUnlockMessage, supportsUsage } from "./serial.js?v=macros-128-1";
 import { decodeMacroStep, encodeMacroStep, validMacroSteps } from "./keycodes.js?v=bt-actions";
 import { isBluetoothAction } from "./bluetooth.js";
 import { validTrackballSettings } from "./trackball.js?v=trackball-tenths-3";
@@ -48,10 +48,12 @@ export async function captureBackup(device, context, progress) {
   const combos = await device.combos(info, caps);
   const trackballItems = await device.trackballs();
   const macros = [];
+  const macroIntervals = [];
   for (let slot = 0; slot < features.macroSlots; ++slot) {
     const macro = await device.macro(slot, features.macroSteps);
     if (macro === null) throw new Error(`マクロ ${slot} を読み込めませんでした。`);
     macros.push(macro.map(encodeMacroStep));
+    macroIntervals.push(macro.intervalMs ?? 20);
   }
   const keymap = [];
   for (const [index, layer] of layers.entries()) {
@@ -88,6 +90,10 @@ export async function captureBackup(device, context, progress) {
   const backup = { format, version, compatibility, extendedKeys: Boolean(caps.extendedKeys),
     keyRanges: caps.keyRanges ?? null, bluetoothActions: [...(caps.bluetooth?.keys() ?? [])],
     settings: { keymap, combos, macros, ...(trackballs.length ? { trackballs } : {}) } };
+  if (features.macroIntervalMax) {
+    backup.macroIntervalMax = features.macroIntervalMax;
+    backup.settings.macroIntervals = macroIntervals;
+  }
   // Use live values when planning a restore, but export only persisted settings to JSON.
   Object.defineProperty(backup, "liveTrackballs", { value: trackballItems });
   return backup;
@@ -149,12 +155,19 @@ function planCombos(before, after, compatibility, keyCaps) {
 export function planRestore(current, desired) {
   const compatibility = current.compatibility;
   if (!desired.compatibility || !Object.entries(compatibility).every(([key, value]) =>
-    same(desired.compatibility[key], value))) {
+    key === "macroLimits" ? Array.isArray(desired.compatibility[key]) &&
+      desired.compatibility[key].length === 3 && desired.compatibility[key][0] === value[0] &&
+      integer(desired.compatibility[key][1], 1, value[1]) && desired.compatibility[key][2] === value[2] :
+      same(desired.compatibility[key], value))) {
     throw new Error("設定ファイルとキーボードの配列またはファームウェア構成が一致しません。");
   }
   const { keymap, macros, combos } = desired.settings ?? {};
+  const intervals = desired.settings?.macroIntervals ?? (Array.isArray(macros) ? macros.map(() => 20) : null);
   if (!Array.isArray(keymap) || keymap.length !== current.settings.keymap.length ||
-      !Array.isArray(macros) || macros.length !== current.settings.macros.length) {
+      !Array.isArray(macros) || macros.length !== current.settings.macros.length ||
+      !Array.isArray(intervals) || intervals.length !== macros.length ||
+      intervals.some(value => !integer(value, 0, current.macroIntervalMax ?? 5000) ||
+        (!current.macroIntervalMax && value !== 20))) {
     throw new Error("設定ファイルのレイヤー数またはマクロ数が一致しません。");
   }
   const behaviorIds = new Map(compatibility.behaviors.map(([id, name]) => [id, name]));
@@ -183,13 +196,16 @@ export function planRestore(current, desired) {
   }
   for (const [slot, steps] of macros.entries()) {
     if (!validateMacro(steps, compatibility.macroLimits[1])) throw new Error(`マクロ ${slot} が無効です。`);
-    if (same(steps, current.settings.macros[slot])) continue;
+    const interval = intervals[slot];
+    if (same(steps, current.settings.macros[slot]) &&
+        (!steps.length || interval === (current.settings.macroIntervals?.[slot] ?? 20))) continue;
     if (steps.map(decodeMacroStep).some(({ op, value }) =>
       op !== 3 && !current.bluetoothActions?.includes(value) && !supportsUsage(value, current))) {
       throw new Error(`マクロ ${slot} に、このファームウェアで使えないキーまたは動作があります。`);
     }
     (steps.length ? changes : clearMacros).push({
-      command: ["MACROSET", slot, steps.length, ...steps].join(" "), label: `マクロ ${slot}`,
+      command: [...(current.macroIntervalMax ? ["MACROSET2", slot, interval] : ["MACROSET", slot]),
+        steps.length, ...steps].join(" "), label: `マクロ ${slot}`,
     });
   }
   for (const [index, old] of current.settings.keymap.entries()) {

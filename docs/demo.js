@@ -76,7 +76,7 @@ export class DemoDevice {
   }
 
   async editorCapabilities() {
-    return { behaviorCount: this.behaviors.size, macroSlots: 2, macroSteps: 16, keyPress: KEY_PRESS,
+    return { behaviorCount: this.behaviors.size, macroSlots: 2, macroSteps: 128, macroIntervalMax: 5000, keyPress: KEY_PRESS,
       macro: MACRO, layerNameBytes: 19 };
   }
 
@@ -91,7 +91,12 @@ export class DemoDevice {
     return this.names.map((name, id) => ({ id, name, savedName: name }));
   }
   async binding(layer, position) { return this.bindings[layer][position]; }
-  async macro(slot) { return (this.macros.get(slot) ?? []).map(step => ({ ...step })); }
+  async macro(slot) {
+    const record = this.macros.get(slot);
+    const steps = (record ?? []).map(step => ({ ...step }));
+    steps.intervalMs = record?.intervalMs ?? 20;
+    return steps;
+  }
 
   async save(command) {
     const [operation, ...args] = command.trim().split(" ");
@@ -134,9 +139,16 @@ export class DemoDevice {
     case "RESET":
       this.comboTable = new Map(stockCombos.map(combo => [combo.slot, combo]));
       return;
-    case "MACROSET": {
-      const [slot, , ...steps] = values;
-      this.macros.set(slot, steps.map(decodeMacroStep));
+    case "MACROSET":
+    case "MACROSET2": {
+      const slot = values.shift();
+      const intervalMs = operation === "MACROSET2" ? values.shift() : 20;
+      const count = values.shift();
+      if (!Number.isInteger(intervalMs) || intervalMs < 0 || intervalMs > 5000 ||
+          count !== values.length || count > 128) throw new Error("無効なマクロ設定です。");
+      const steps = values.map(decodeMacroStep);
+      steps.intervalMs = intervalMs;
+      this.macros.set(slot, steps);
       return;
     }
     default:

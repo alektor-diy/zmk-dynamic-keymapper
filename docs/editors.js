@@ -1,6 +1,6 @@
 import { fillKeycap, fullSizeKeys, keycodes, keycodeText, packUsage, unpackUsage,
   encodeMacroStep, validMacroSteps, setUsageValue, groupExtraKeys } from "./keycodes.js?v=bt-actions";
-import { ConnectionError, supportsUsage } from "./serial.js?v=trackball-tenths-3";
+import { ConnectionError, supportsUsage } from "./serial.js?v=macros-128-1";
 import { bluetoothActionLabel, isBluetoothAction } from "./bluetooth.js";
 import { setupTrackballs } from "./trackball.js?v=trackball-tenths-3";
 
@@ -286,6 +286,8 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       (slot !== null && !macroRecords.has(slot));
     elements["macro-delete"].disabled = !enabled || macroSyncRequired || slot === null;
     elements["macro-add"].disabled = !enabled || macroSyncRequired || !steps || steps.length >= (features?.macroSteps ?? 0);
+    elements["macro-interval-field"].hidden = !features?.macroIntervalMax;
+    elements["macro-interval"].disabled = !enabled || macroSyncRequired || !features?.macroIntervalMax;
     elements["macro-save"].disabled = !enabled || macroSyncRequired || !macroDirty || !steps?.length;
     elements["macro-cancel"].disabled = !enabled || !macroHasDraft();
     const macroState = elements["macro-draft-state"];
@@ -1115,22 +1117,40 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
   }
 
   function currentDraft() {
-    return validMacroSteps(steps) ? steps.map(encodeMacroStep) : null;
+    const interval = Number(elements["macro-interval"].value);
+    return (!features?.macroIntervalMax || (elements["macro-interval"].value !== "" &&
+      Number.isInteger(interval) && interval >= 0 && interval <= features.macroIntervalMax)) &&
+      validMacroSteps(steps) ? steps.map(encodeMacroStep) : null;
   }
 
-  function setMacroKeyOptions(select, selected, allowBluetooth) {
-    setDetailedOptions(select, [...usageLabels.keys()].map(code => {
+  function setMacroKeyOptions(select, selected, allowBluetooth, expanded = false) {
+    const value = Number(selected);
+    const bluetooth = bluetoothActionLabel(value);
+    const { legend, code: name } = keyText(unpackUsage(value));
+    // Only the focused selector needs every key candidate. Keeping hundreds of
+    // options in each of 128 rows makes editing and redrawing unnecessarily slow.
+    const options = expanded ? [...usageLabels.keys()].map(code => {
       const { legend, code: name } = keyText(unpackUsage(code));
       const option = detailedOption(legend, `&kp ${name}`, code);
       option.disabled = !supportsUsage(code, keyCaps);
       return option;
-    }));
-    if (allowBluetooth) {
+    }) : [detailedOption(bluetooth ?? legend, bluetooth ? "" : `&kp ${name}`, value)];
+    if (expanded) {
+      // Preserve the customizable select's focused button while opening it.
+      for (const option of [...select.options]) option.remove();
+      select.append(...options);
+    } else {
+      setDetailedOptions(select, options);
+    }
+    select.dataset.expanded = String(expanded);
+    if (expanded && allowBluetooth) {
       for (const [value, legend] of keyCaps?.bluetooth ?? []) select.add(new Option(legend, value));
     }
-    const value = Number(selected);
     setUsageValue(select, value, bluetoothActionLabel(value) ?? keyOption(unpackUsage(value)),
       Boolean(allowBluetooth && keyCaps?.bluetooth?.has(value)) || supportsUsage(value, keyCaps));
+    const selectedOption = [...select.options].find(option => Number(option.value) === value);
+    if (selectedOption) selectedOption.disabled =
+      !(Boolean(allowBluetooth && keyCaps?.bluetooth?.has(value)) || supportsUsage(value, keyCaps));
   }
 
   function drawMacro() {
@@ -1161,6 +1181,11 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       } else {
         value.setAttribute("aria-label", `手順 ${index + 1} のキー`);
         setMacroKeyOptions(value, step.value, step.op === 0);
+        const expand = () => {
+          if (value.dataset.expanded !== "true") setMacroKeyOptions(value, value.value, step.op === 0, true);
+        };
+        value.addEventListener("focusin", expand);
+        value.addEventListener("pointerdown", expand);
       }
       let field = value;
       if (step.op === 3) {
@@ -1238,13 +1263,14 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     }));
     elements["macro-list-empty"].hidden = !!available.length;
     elements["macro-list-empty"].textContent = "保存済みマクロはありません。";
-    elements["macro-capacity"].textContent = `${macroRecords.size} / ${features.macroSlots} 枠を使用中`;
+    elements["macro-capacity"].textContent = `${macroRecords.size} / ${features.macroSlots} 枠を使用中 · 各 ${features.macroSteps} 手順まで`;
   }
 
   function showMacro(requested) {
     slot = requested;
     const record = macroRecords.get(slot);
     steps = slot === null ? null : record?.map(step => ({ ...step })) ?? [];
+    elements["macro-interval"].value = record?.intervalMs ?? 20;
     macroDirty = false;
     drawMacroList();
     const creating = slot !== null && !macroRecords.has(slot);
@@ -1434,6 +1460,10 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     drawMacro();
     elements["macro-steps"].lastElementChild.querySelector("select").focus();
   });
+  elements["macro-interval"].addEventListener("input", () => {
+    macroDirty = true;
+    refresh();
+  });
   elements["macro-form"].addEventListener("submit", event => {
     event.preventDefault();
     if (!editable() || macroSyncRequired || !steps?.length || !macroDirty) return;
@@ -1443,20 +1473,22 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     }
     const draft = currentDraft();
     if (!draft) {
-      result("macro", "「押す」と「離す」をキーごとに対応させ、待機時間を 1〜5000 ms にしてください。Bluetooth 操作の前にはすべてのキーを離してください。", "error");
+      result("macro", "「押す」と「離す」をキーごとに対応させ、「待つ」は 1〜5000 ms、手順間隔は 0〜5000 ms にしてください。Bluetooth 操作の前にはすべてのキーを離してください。", "error");
       return;
     }
     const target = slot;
+    const intervalMs = Number(elements["macro-interval"].value);
     void run(async attached => {
       result("macro", `マクロ ${target} を保存しています。`);
-      await attached.save(`MACROSET ${target} ${draft.length} ${draft.join(" ")}`, (message, phase) => {
+      const command = features.macroIntervalMax ? `MACROSET2 ${target} ${intervalMs}` : `MACROSET ${target}`;
+      await attached.save(`${command} ${draft.length} ${draft.join(" ")}`, (message, phase) => {
         if (attached === state().device && phase !== "saved") result("macro", message);
       });
       if (attached !== state().device) return;
       macroSyncRequired = true;
       const saved = await attached.macro(target, features.macroSteps);
       if (attached !== state().device) return;
-      if (!saved || saved.length !== draft.length || saved.some((step, index) =>
+      if (!saved || (features.macroIntervalMax && saved.intervalMs !== intervalMs) || saved.length !== draft.length || saved.some((step, index) =>
         encodeMacroStep(step) !== draft[index])) throw new Error("読み取ったマクロが保存内容と一致しません。");
       macroSyncRequired = false;
       macroRecords.set(target, saved);

@@ -16,9 +16,9 @@
 LOG_MODULE_DECLARE(zdkm);
 
 #define MACRO_SETTINGS "zdkm_macro"
-#define MACRO_VERSION 2
-#define MACRO_RECORD_MAX (2 + 4 * ZDKM_MACRO_STEPS)
-#define KEY_INTERVAL_MS 20
+#define MACRO_VERSION 3
+#define MACRO_RECORD_MAX (4 + 4 * ZDKM_MACRO_STEPS)
+#define TAP_HOLD_MS 20
 
 static struct zdkm_macro macros[ZDKM_MACRO_SLOTS];
 static uint8_t invalid_slots;
@@ -33,8 +33,7 @@ static uint32_t step_value(uint32_t step) {
 }
 
 static bool valid(const struct zdkm_macro *macro, bool check_support) {
-    if (macro->count > ZDKM_MACRO_STEPS) return false;
-    uint32_t pressed[ZDKM_MACRO_STEPS];
+    if (macro->count > ZDKM_MACRO_STEPS || macro->interval_ms > ZDKM_MACRO_MAX_WAIT) return false;
     size_t held = 0;
     for (size_t i = 0; i < macro->count; ++i) {
         uint32_t step = macro->steps[i];
@@ -54,19 +53,28 @@ static bool valid(const struct zdkm_macro *macro, bool check_support) {
         }
         uint32_t binding = zdkm_key_binding(value);
         if (!binding || (check_support && !zdkm_key_supported(value))) return false;
-        size_t index = 0;
-        while (index < held && (pressed[index] & 0xffffff) != (binding & 0xffffff)) ++index;
+        /* Validation is infrequent and bounded to 128 steps. Scan earlier steps
+         * instead of reserving another step-sized array on the caller's stack. */
+        uint32_t pressed = 0;
+        for (size_t j = 0; j < i; ++j) {
+            uint8_t prior_op = step_operation(macro->steps[j]);
+            if (prior_op != ZDKM_MACRO_PRESS && prior_op != ZDKM_MACRO_RELEASE) continue;
+            uint32_t prior = zdkm_key_binding(step_value(macro->steps[j]));
+            if ((prior & 0xffffff) == (binding & 0xffffff)) {
+                pressed = prior_op == ZDKM_MACRO_PRESS ? prior : 0;
+            }
+        }
         switch (op) {
         case ZDKM_MACRO_TAP:
-            if (index < held) return false;
+            if (pressed) return false;
             break;
         case ZDKM_MACRO_PRESS:
-            if (index < held) return false;
-            pressed[held++] = binding;
+            if (pressed) return false;
+            ++held;
             break;
         case ZDKM_MACRO_RELEASE:
-            if (index == held || pressed[index] != binding) return false;
-            pressed[index] = pressed[--held];
+            if (pressed != binding) return false;
+            --held;
             break;
         default:
             return false;
@@ -80,6 +88,7 @@ int zdkm_macro_get(uint8_t slot, struct zdkm_macro *macro) {
     k_mutex_lock(&macros_lock, K_FOREVER);
     int err = (invalid_slots & BIT(slot)) ? -EBADMSG : 0;
     if (!err) *macro = macros[slot];
+    if (!err && !macro->count) macro->interval_ms = ZDKM_MACRO_DEFAULT_INTERVAL;
     k_mutex_unlock(&macros_lock);
     return err;
 }
@@ -90,16 +99,12 @@ int zdkm_macro_save(uint8_t slot, const struct zdkm_macro *macro) {
     if (zdkm_get_status() == ZDKM_LOADING) return -EBUSY;
     char key[] = MACRO_SETTINGS "/0";
     key[sizeof(key) - 2] += slot;
-    uint8_t record[MACRO_RECORD_MAX] = {1, macro->count};
+    uint8_t record[MACRO_RECORD_MAX] = {MACRO_VERSION, macro->count};
+    sys_put_le16(macro->interval_ms, &record[2]);
     for (size_t i = 0; i < macro->count; ++i) {
-        if (macro->steps[i] & ZDKM_PACKED_KEY) record[0] = MACRO_VERSION;
+        sys_put_le32(macro->steps[i], &record[4 + 4 * i]);
     }
-    size_t width = record[0] == 1 ? 3 : 4;
-    for (size_t i = 0; i < macro->count; ++i) {
-        if (width == 3) sys_put_le24(macro->steps[i], &record[2 + width * i]);
-        else sys_put_le32(macro->steps[i], &record[2 + width * i]);
-    }
-    int err = macro->count ? settings_save_one(key, record, 2 + width * macro->count) : settings_delete(key);
+    int err = macro->count ? settings_save_one(key, record, 4 + 4 * macro->count) : settings_delete(key);
     if (err < 0) return err;
     k_mutex_lock(&macros_lock, K_FOREVER);
     macros[slot] = *macro;
@@ -112,15 +117,17 @@ static int load_macro(const char *name, size_t len, settings_read_cb read_cb, vo
     if (strlen(name) != 1 || name[0] < '0' || name[0] >= '0' + ZDKM_MACRO_SLOTS) return -ENOENT;
     uint8_t slot = name[0] - '0';
     uint8_t record[MACRO_RECORD_MAX];
-    struct zdkm_macro macro = {0};
+    struct zdkm_macro macro = {.interval_ms = ZDKM_MACRO_DEFAULT_INTERVAL};
     if (len == 0) return 0;
-    if (len >= 2 && len <= sizeof(record) && read_cb(arg, record, len) == len &&
-        (record[0] == 1 || record[0] == MACRO_VERSION)) {
+    if (len >= 2 && len <= sizeof(record) && read_cb(arg, record, len) == (int)len &&
+        (record[0] == 1 || record[0] == 2 || record[0] == MACRO_VERSION)) {
         size_t width = record[0] == 1 ? 3 : 4;
+        size_t header = record[0] == MACRO_VERSION ? 4 : 2;
         macro.count = record[1];
-        if (macro.count <= ZDKM_MACRO_STEPS && len == 2 + width * macro.count) {
+        if (macro.count <= ZDKM_MACRO_STEPS && len == header + width * macro.count) {
+            if (header == 4) macro.interval_ms = sys_get_le16(&record[2]);
             for (size_t i = 0; i < macro.count; ++i) {
-                const uint8_t *bytes = &record[2 + width * i];
+                const uint8_t *bytes = &record[header + width * i];
                 macro.steps[i] = width == 3 ? sys_get_le24(bytes) : sys_get_le32(bytes);
             }
             if (valid(&macro, false)) {
@@ -153,7 +160,7 @@ static void play_step(struct k_work *work) {
     uint32_t step = playing.steps[next_step];
     uint8_t op = step_operation(step);
     uint32_t value = step_value(step);
-    uint16_t delay = KEY_INTERVAL_MS;
+    uint16_t delay = TAP_HOLD_MS;
     if (op == ZDKM_MACRO_WAIT) {
         delay = value;
     } else {
@@ -168,7 +175,10 @@ static void play_step(struct k_work *work) {
         }
     }
     if (op == ZDKM_MACRO_TAP) release_tap = !release_tap;
-    if (!release_tap) ++next_step;
+    if (!release_tap) {
+        ++next_step;
+        if (op != ZDKM_MACRO_WAIT) delay = playing.interval_ms;
+    }
     k_work_reschedule(&play_work, K_MSEC(delay));
 }
 
