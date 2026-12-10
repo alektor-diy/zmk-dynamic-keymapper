@@ -7,9 +7,9 @@
   <meta name="description" content="ZMK のキーマップ、コンボ、マクロを USB 接続で編集します。">
   <title>ZMK Dynamic Keymapper</title>
   <link rel="icon" type="image/svg+xml" href="./zdkm-icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=macros-128-1">
+  <link rel="stylesheet" href="./styles.css?v=ux-renewal-1">
   <script type="module">
-    import("./app.js?v=usb-recovery-1").catch(error => {
+    import("./app.js?v=ux-renewal-1").catch(error => {
       console.error("ZDKM failed to start", error);
       document.getElementById("connection-state").textContent = "GUI の起動に失敗";
       const notice = document.getElementById("notice");
@@ -20,6 +20,7 @@
   </script>
 </head>
 <body>
+  <a class="skip-link" href="#main-content">編集エリアへ移動</a>
   <header class="site-header">
     <div class="header-inner">
       <div class="brand">
@@ -50,13 +51,23 @@
     </div>
   </header>
 
-  <main>
+  <main id="main-content" tabindex="-1">
     <p id="notice" class="notice" aria-live="polite" hidden></p>
     <p id="demo-notice" class="notice" hidden>デモ中です。変更はデモ終了時にリセットされます。</p>
     <p id="legacy-unlock-notice" class="notice" role="status" hidden>このファームウェアでは保存ごとに解除キーを押します。接続時に一度だけ解除するには、ZDKM を含むファームウェアを更新してください。</p>
     <noscript><p class="notice" data-kind="error">USB 接続を使うには、このページで JavaScript を許可してください。</p></noscript>
 
     <p id="editor-availability" class="notice" hidden></p>
+    <section id="connection-help" class="connection-help" aria-labelledby="connection-help-heading" hidden>
+      <h1 id="connection-help-heading">キーボードを接続して編集</h1>
+      <p>上の「USB で接続」から、ZDKM を導入したキーボードを選んでください。</p>
+      <ol>
+        <li><strong>USB ケーブルでつなぐ</strong><span>キーボードをこのPCに接続します。</span></li>
+        <li><strong>接続先を選ぶ</strong><span>「USB で接続」を押してポートを選びます。</span></li>
+        <li><strong>編集ロックを解除する</strong><span>画面の案内に従って、キーボードの解除キーを押します。</span></li>
+      </ol>
+      <p class="connection-help-footer">接続せずに操作を確認するには「デモを試す」を選んでください。<a href="https://github.com/alektor-diy/zmk-dynamic-keymapper#導入方法" target="_blank" rel="noopener">初めての導入手順</a></p>
+    </section>
 
     <section id="combos-panel" aria-labelledby="combos-heading" hidden>
       <div class="page-heading">
@@ -172,8 +183,9 @@
           </div>
           <div class="map-mode">
             <label id="map-auto-label" class="check-option"><input id="map-auto" type="checkbox" checked> 候補を選ぶと保存して次のキーへ</label>
-            <p id="map-result" class="field-hint" role="status" hidden></p>
+            <span id="map-mode-hint" class="field-hint"></span>
           </div>
+          <p id="map-result" class="field-hint" role="status" hidden></p>
         </div>
         <div class="editor-form">
           <details id="map-assignment" class="map-assignment" hidden>
@@ -269,7 +281,8 @@
     </div>
     <p id="usage-picker-limit" class="field-hint" hidden>グレーのキーは、接続中のファームウェアや HID 設定では使用できません。</p>
     <div id="usage-modifiers" hidden></div>
-    <input id="usage-search" type="search" placeholder="キー名で検索" aria-label="キー名で検索">
+    <label class="usage-search-label" for="usage-search">キー名で検索</label>
+    <input id="usage-search" type="search" placeholder="例: Enter、音量、F13">
     <div class="palette-surface">
       <div id="usage-palette" class="full-size-palette" role="group" aria-label="フルサイズのキー候補"></div>
     </div>

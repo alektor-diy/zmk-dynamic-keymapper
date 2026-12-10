@@ -242,7 +242,8 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       elements[`${name}-panel`].hidden = name !== page || !available;
     }
     const availability = elements["editor-availability"];
-    availability.hidden = available;
+    availability.hidden = available || !device;
+    elements["connection-help"].hidden = !!device;
     availability.textContent = !device ? "USB でキーボードを接続してください。" :
       !features ? "この画面を使うには新しい ZDKM ファームウェアが必要です。" :
         "キーボードの設定を読み込み中です。コンボ画面で再読み込みしてください。";
@@ -263,6 +264,9 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     }
     const encoder = selectedEncoder();
     const detail = elements["map-assignment"].open;
+    elements["map-auto"].disabled = !enabled || detail || !!encoder;
+    elements["map-mode-hint"].textContent = detail ? "詳細設定中：保存ボタンで確定します。" :
+      elements["map-auto"].checked ? "候補のクリックで保存されます。" : "候補を選んだあと、保存ボタンで確定します。";
     const canPick = position !== null && ((encoder || detail) && activeKeyParameter !== null ||
       behaviors.get(features?.keyPress)?.editable);
     for (const key of elements["map-form"].querySelectorAll(".palette-key")) {
@@ -797,8 +801,9 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     elements["map-auto-label"].hidden = !!encoder;
     const current = bindingText(bindings[position]);
     const description = [...new Set([current.legend, current.code].filter(Boolean))].join(" · ");
-    elements["map-current"].textContent = encoder ? `ロータリーエンコーダー ${encoder.encoder + 1} · 現在 ${encoderText(encoder.encoder)}` : selected ?
-      `位置 ${position} · 現在 ${description}` :
+    const layerName = layers?.find(entry => entry.id === layer)?.name ?? `レイヤー ${layer}`;
+    elements["map-current"].textContent = encoder ? `${layerName} / ロータリーエンコーダー ${encoder.encoder + 1}：現在 ${encoderText(encoder.encoder)}` : selected ?
+      `${layerName} / 位置 ${position}：現在 ${description}` :
       "上のキーボードから変更するキーを選んでください。";
   }
 
@@ -877,9 +882,13 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
   }
 
   function extraKeySection(headingId, name, entries) {
-    const section = document.createElement("section");
+    // The full-size palette stays visible; less common groups can be opened
+    // individually without scanning hundreds of keys. Search results in the
+    // shared usage picker remain expanded.
+    const collapsible = headingId.startsWith("map-extra-keys-");
+    const section = document.createElement(collapsible ? "details" : "section");
     section.dataset.keyGroup = name;
-    const heading = document.createElement("h3");
+    const heading = document.createElement(collapsible ? "summary" : "h3");
     heading.id = headingId;
     heading.textContent = name;
     section.setAttribute("aria-labelledby", heading.id);
@@ -923,8 +932,13 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
   }
 
   function renderPalette() {
+    const expanded = new Set([...elements["map-extra-keys"].querySelectorAll("details[open]")]
+      .map(group => group.dataset.keyGroup));
     drawKeyPalette(elements["map-palette"], elements["map-extra-keys"], paletteKey);
     renderBluetoothOperations();
+    for (const group of elements["map-extra-keys"].querySelectorAll("details")) {
+      group.open = expanded.has(group.dataset.keyGroup);
+    }
     elements["map-special-keys"].replaceChildren(...Array.from(specialKeys, ([name, code]) => {
       const entry = button("", () => {
         const id = specialBehavior(name);
@@ -1361,6 +1375,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     markPalette();
     refresh();
   });
+  elements["map-auto"].addEventListener("change", refresh);
   for (const prefix of ["map", "usage"]) {
     for (const layout of ["us", "jis"]) {
       elements[`${prefix}-${layout}`].addEventListener("click", () => changeLayout(layout));
