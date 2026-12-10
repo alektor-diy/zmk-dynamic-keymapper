@@ -1,5 +1,5 @@
 import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=usb-recovery-1";
-import { setupEditors } from "./editors.js?v=usb-recovery-1";
+import { setupEditors } from "./editors.js?v=ux-renewal-1";
 import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=bt-actions";
 import { DemoDevice } from "./demo.js?v=macros-128-1";
 import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=usb-recovery-1";
@@ -7,6 +7,34 @@ import { bluetoothActionLabel } from "./bluetooth.js";
 import { findUnlockRoutes } from "./unlock-guide.js";
 
 const elements = Object.fromEntries([...document.querySelectorAll("[id]")].map(node => [node.id, node]));
+// Preserve physical layouts at readable sizes. Only the layout region scrolls;
+// make that discoverable and keyboard-accessible when it actually overflows.
+for (const surface of document.querySelectorAll(".keyboard-surface, .palette-surface")) {
+  const hint = document.createElement("p");
+  hint.className = "field-hint overflow-hint";
+  hint.textContent = "配列は左右にスクロールできます。キーボードでは、この領域に移動して左右キーでスクロールします。";
+  hint.hidden = true;
+  surface.after(hint);
+  const update = () => {
+    const overflow = surface.clientWidth > 0 && surface.scrollWidth > surface.clientWidth + 1;
+    hint.hidden = !overflow;
+    surface.tabIndex = overflow ? 0 : -1;
+    if (overflow) {
+      surface.setAttribute("role", "region");
+      surface.setAttribute("aria-label", `${surface.firstElementChild?.getAttribute("aria-label") ?? "キー配列"}（左右にスクロール可能）`);
+    } else {
+      surface.removeAttribute("role");
+      surface.removeAttribute("aria-label");
+    }
+  };
+  const observer = new ResizeObserver(update);
+  observer.observe(surface);
+  if (surface.firstElementChild) observer.observe(surface.firstElementChild);
+}
+const mapToolbar = document.querySelector(".map-toolbar");
+new ResizeObserver(() => {
+  document.documentElement.style.setProperty("--map-toolbar-height", `${mapToolbar.offsetHeight}px`);
+}).observe(mapToolbar);
 const supportsSerial = window.isSecureContext && typeof navigator.serial?.requestPort === "function";
 const unavailableSerial = "Web Serial が利用できません。USB 接続には、HTTPS または localhost でデスクトップ版 Chrome や Edge を使ってください。";
 const usageLabels = new Map();
