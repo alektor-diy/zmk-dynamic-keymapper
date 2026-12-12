@@ -7,9 +7,9 @@
   <meta name="description" content="ZMK のキーマップ、コンボ、マクロを USB 接続で編集します。">
   <title>ZMK Dynamic Keymapper</title>
   <link rel="icon" type="image/svg+xml" href="./zdkm-icon.svg">
-  <link rel="stylesheet" href="./styles.css?v=ux-renewal-1">
+  <link rel="stylesheet" href="./styles.css?v=ux-renewal-6">
   <script type="module">
-    import("./app.js?v=ux-renewal-1").catch(error => {
+    import("./app.js?v=ux-renewal-6").catch(error => {
       console.error("ZDKM failed to start", error);
       document.getElementById("connection-state").textContent = "GUI の起動に失敗";
       const notice = document.getElementById("notice");
@@ -26,6 +26,7 @@
       <div class="brand">
         <img class="brand-icon" src="./zdkm-icon.svg" width="34" height="34" alt="" aria-hidden="true">
         <div><strong>ZMK Dynamic Keymapper</strong></div>
+        <span id="demo-notice" hidden>デモ終了時に変更はリセットされます</span>
       </div>
       <div class="connection">
         <div class="connection-info" role="status">
@@ -53,7 +54,6 @@
 
   <main id="main-content" tabindex="-1">
     <p id="notice" class="notice" aria-live="polite" hidden></p>
-    <p id="demo-notice" class="notice" hidden>デモ中です。変更はデモ終了時にリセットされます。</p>
     <p id="legacy-unlock-notice" class="notice" role="status" hidden>このファームウェアでは保存ごとに解除キーを押します。接続時に一度だけ解除するには、ZDKM を含むファームウェアを更新してください。</p>
     <noscript><p class="notice" data-kind="error">USB 接続を使うには、このページで JavaScript を許可してください。</p></noscript>
 
@@ -106,14 +106,14 @@
                 <h3 id="keyboard-heading">押すキー</h3>
                 <span id="selection-count" class="selection-count"></span>
               </div>
-              <p id="combo-key-hint" class="field-hint">物理配列から、同時に押す位置を 2 つ以上選びます。</p>
+              <p id="combo-key-hint" class="field-hint">同時に押すキーを2つ以上選択。もう一度押すと解除できます。</p>
               <div class="keyboard-surface">
                 <div id="keyboard" class="keyboard" role="group" aria-labelledby="keyboard-heading" aria-describedby="combo-key-hint"></div>
               </div>
             </div>
             <div class="input-grid combo-fields">
               <div>
-                <label for="positions">物理位置 ID</label>
+                <label for="positions">キーの位置 ID</label>
                 <input id="positions" type="text" placeholder="例 1, 4, 7" disabled>
               </div>
               <div>
@@ -140,7 +140,7 @@
             <div class="form-actions detail-actions">
               <button id="save" class="primary" type="submit" disabled>キーボードに保存</button>
               <button id="clear" class="secondary" type="button" disabled>変更を取り消す</button>
-              <button id="combo-delete" class="danger" type="button" disabled>削除</button>
+              <button id="combo-delete" class="danger" type="button" disabled>コンボを削除</button>
             </div>
           </form>
           <p id="combo-result" class="notice detail-result" role="status" hidden></p>
@@ -149,15 +149,15 @@
     </section>
 
     <section id="keymap-panel" class="editor" aria-labelledby="keymap-heading" hidden>
-      <div class="page-heading map-page-heading">
-        <div><h1 id="keymap-heading">キーマップ</h1><p>物理配列で対象キーを選んで割り当てます。</p></div>
-        <div class="row-actions">
-          <button id="rename-layer" class="secondary compact" type="button" aria-expanded="false" aria-controls="rename-layer-form" hidden>レイヤー名を変更</button>
-          <button id="map-refresh" class="secondary compact" type="button">再読み込み</button>
-        </div>
-      </div>
       <div class="panel map-layout-panel">
-        <div id="map-layers" class="layer-picker" role="group" aria-label="レイヤー"></div>
+        <div class="map-page-heading">
+          <h1 id="keymap-heading">レイヤー</h1>
+          <div id="map-layers" class="layer-picker" role="group" aria-label="レイヤー"></div>
+          <div class="row-actions">
+            <button id="rename-layer" class="secondary compact" type="button" aria-expanded="false" aria-controls="rename-layer-form" hidden aria-label="レイヤー名を変更">名前を変更</button>
+            <button id="map-refresh" class="secondary compact" type="button">再読み込み</button>
+          </div>
+        </div>
         <form id="rename-layer-form" class="rename-layer-form" hidden>
           <div>
             <label for="layer-name">レイヤー名</label>
@@ -167,45 +167,58 @@
           <button id="save-layer-name" class="primary compact" type="submit">名前を保存</button>
           <button id="cancel-layer-name" class="secondary compact" type="button">キャンセル</button>
         </form>
-        <div class="keyboard-surface map-keyboard-surface">
-          <div id="map-keyboard" class="keyboard" role="group" aria-label="物理キーとロータリーエンコーダー"></div>
+        <div class="board-area">
+          <div class="keyboard-surface map-keyboard-surface">
+            <div id="map-keyboard" class="keyboard" role="group" aria-label="物理キーとロータリーエンコーダー" aria-description="矢印キーで移動し、Enterで選択、/ でキー検索に移動できます。"></div>
+          </div>
+          <div id="map-encoders" class="layer-picker" role="group" aria-label="ロータリーエンコーダー" hidden></div>
         </div>
-        <div id="map-encoders" class="layer-picker" role="group" aria-label="ロータリーエンコーダー" hidden></div>
       </div>
       <form id="map-form" class="panel">
         <div class="map-toolbar">
           <div class="panel-header">
-            <div><h2>割り当てるキー</h2><p id="map-current"></p></div>
+            <div class="map-context"><h2>割り当て</h2><p id="map-current"></p></div>
+            <label id="map-auto-label" class="check-option"><input id="map-auto" type="checkbox" checked aria-describedby="map-mode-hint"> 自動保存して次へ</label>
             <div class="layout-picker" role="group" aria-label="キー配列">
               <button id="map-us" class="secondary compact" type="button" aria-pressed="true">US</button>
               <button id="map-jis" class="secondary compact" type="button" aria-pressed="false">JIS</button>
             </div>
           </div>
           <div class="map-mode">
-            <label id="map-auto-label" class="check-option"><input id="map-auto" type="checkbox" checked> 候補を選ぶと保存して次のキーへ</label>
             <span id="map-mode-hint" class="field-hint"></span>
+            <p id="map-result" class="field-hint" role="status" hidden></p>
           </div>
-          <p id="map-result" class="field-hint" role="status" hidden></p>
+          <div class="map-tools">
+            <details id="map-assignment" class="map-assignment" hidden>
+              <summary id="map-assignment-title">動作の詳細設定</summary>
+              <div class="map-fields">
+                <div id="map-behavior-field">
+                  <label for="map-behavior">割り当てる動作</label>
+                  <select id="map-behavior" required></select>
+                  <a class="field-hint" href="./behaviors.html" target="_blank" rel="noopener">動作の一覧と使い方</a>
+                </div>
+                <div id="map-parameters" class="parameter-fields"></div>
+              </div>
+              <div class="form-actions">
+                <button id="map-save" class="primary" type="submit">キーボードに保存</button>
+                <button id="map-cancel" class="secondary" type="button">変更を取り消す</button>
+              </div>
+            </details>
+            <div id="map-palette-targets" class="palette-targets" role="group" aria-label="パレットの入力先" hidden></div>
+            <div class="map-search">
+              <label for="map-search">キー検索 <kbd title="物理配列にフォーカスがあるとき">/</kbd></label>
+              <input id="map-search" type="search" autocomplete="off" placeholder="音量、F13、Bluetooth" aria-controls="map-matches">
+              <button type="button" class="secondary compact" id="map-search-clear" hidden>解除</button>
+            </div>
+            <div id="map-modifiers" hidden></div>
+            <div id="map-special-keys" class="special-key-palette" role="group" aria-label="キーの割り当てを透過・無効にする"></div>
+          </div>
         </div>
         <div class="editor-form">
-          <details id="map-assignment" class="map-assignment" hidden>
-            <summary id="map-assignment-title">動作の詳細設定</summary>
-            <p class="field-hint">詳細設定を開いている間は、候補から選んだキーも保存ボタンで確定します。</p>
-            <div class="map-fields">
-              <div id="map-behavior-field">
-                <label for="map-behavior">割り当てる動作</label>
-                <select id="map-behavior" required></select>
-                <a class="field-hint" href="./behaviors.html" target="_blank" rel="noopener">動作の一覧と使い方</a>
-              </div>
-              <div id="map-parameters" class="parameter-fields"></div>
-            </div>
-            <div class="form-actions">
-              <button id="map-save" class="primary" type="submit">キーボードに保存</button>
-              <button id="map-cancel" class="secondary" type="button">変更を取り消す</button>
-            </div>
-          </details>
-          <div id="map-palette-targets" class="palette-targets" role="group" aria-label="パレットの入力先" hidden></div>
-          <div id="map-special-keys" class="special-key-palette" role="group" aria-label="キーの割り当てを透過・無効にする"></div>
+          <div id="map-matches" hidden>
+            <p role="status" id="map-match-count"></p>
+            <div id="map-match-list" class="extra-key-row"></div>
+          </div>
           <div class="palette-surface">
             <div id="map-palette" class="full-size-palette" role="group" aria-label="フルサイズのキー候補"></div>
           </div>
@@ -217,7 +230,7 @@
     <section id="macros-panel" aria-labelledby="macro-heading" hidden>
       <div class="page-heading">
         <h1 id="macro-heading">マクロ</h1>
-        <p>キー操作と待機を組み合わせます。保存したマクロはキーマップやコンボに割り当てられます。</p>
+        <p>保存した手順をキーマップやコンボに割り当てられます。</p>
       </div>
       <div class="workspace">
         <section class="panel saved-panel" aria-labelledby="macro-saved-heading">
@@ -240,14 +253,15 @@
           <form id="macro-form" class="editor-form" hidden>
             <label id="macro-interval-field" hidden>手順間隔（ms）
               <input id="macro-interval" type="number" min="0" max="5000" step="1" value="20" required aria-describedby="macro-interval-help">
-              <span id="macro-interval-help">操作の完了後、次の手順まで待つ時間です。「待つ」手順は指定した時間だけ待ちます。</span>
+              <span id="macro-interval-help">「待つ」手順には、ここで設定した間隔は加算されません。</span>
             </label>
+            <div class="macro-steps-heading"><h3>実行する手順</h3><span id="macro-step-count" class="selection-count"></span></div>
             <ol id="macro-steps" class="macro-steps" aria-label="実行する手順"></ol>
-            <button id="macro-add" class="secondary" type="button">＋ 手順を追加</button>
+            <button id="macro-add" class="secondary compact" type="button">＋ 手順を追加</button>
             <div class="form-actions detail-actions">
               <button id="macro-save" class="primary" type="submit">キーボードに保存</button>
               <button id="macro-cancel" class="secondary" type="button">変更を取り消す</button>
-              <button id="macro-delete" class="danger" type="button">削除</button>
+              <button id="macro-delete" class="danger" type="button">マクロを削除</button>
             </div>
           </form>
           <p id="macro-result" class="notice detail-result" role="status" hidden></p>
@@ -257,15 +271,15 @@
     <section id="trackball-panel" aria-labelledby="trackball-heading" hidden>
       <div class="page-heading">
         <h1 id="trackball-heading">トラックボール</h1>
-        <p>カーソルとスクロールの速度・方向を調整します。</p>
+        <p>変更はすぐに反映されます。設定を残すには「設定を保存」を押してください。</p>
       </div>
       <p id="trackball-empty" class="list-empty">このキーボードには設定できるトラックボールがありません。</p>
       <div id="trackball-list" class="trackball-list" hidden></div>
       <div id="trackball-actions" class="form-actions" hidden>
         <button id="trackball-save" class="primary" type="button">設定を保存</button>
         <button id="trackball-cancel" class="secondary" type="button">保存済みに戻す</button>
-        <button id="trackball-refresh" class="secondary" type="button">再読み込み</button>
         <span id="trackball-draft-state" class="draft-state" role="status" hidden></span>
+        <button id="trackball-refresh" class="secondary" type="button">再読み込み</button>
       </div>
       <p id="trackball-result" class="notice" role="status" hidden></p>
     </section>
@@ -278,19 +292,27 @@
         <button id="usage-us" class="secondary compact" type="button" aria-pressed="true">US</button>
         <button id="usage-jis" class="secondary compact" type="button" aria-pressed="false">JIS</button>
       </div>
+      <form class="form-actions" method="dialog">
+        <button class="secondary compact" value="cancel">キャンセル</button>
+      </form>
     </div>
     <p id="usage-picker-limit" class="field-hint" hidden>グレーのキーは、接続中のファームウェアや HID 設定では使用できません。</p>
-    <div id="usage-modifiers" hidden></div>
-    <label class="usage-search-label" for="usage-search">キー名で検索</label>
-    <input id="usage-search" type="search" placeholder="例: Enter、音量、F13">
+    <div class="usage-tools">
+      <div class="map-search">
+        <label for="usage-search">キー検索</label>
+        <input id="usage-search" type="search" autocomplete="off" placeholder="音量、F13、Bluetooth" aria-controls="usage-matches">
+        <button type="button" class="secondary compact" id="usage-search-clear" hidden>解除</button>
+      </div>
+      <div id="usage-modifiers" hidden></div>
+      <div id="usage-matches" hidden>
+        <p role="status" id="usage-match-count"></p>
+        <div id="usage-match-list" class="extra-key-row"></div>
+      </div>
+    </div>
     <div class="palette-surface">
       <div id="usage-palette" class="full-size-palette" role="group" aria-label="フルサイズのキー候補"></div>
     </div>
     <div id="usage-extra-keys" class="extra-key-palette" role="group" aria-label="その他のキー候補"></div>
-    <p id="usage-no-results" role="status" hidden>一致するキーがありません。</p>
-    <form class="form-actions" method="dialog">
-      <button class="secondary">キャンセル</button>
-    </form>
   </dialog>
   <dialog id="unlock-dialog" aria-labelledby="unlock-heading">
     <form method="dialog">

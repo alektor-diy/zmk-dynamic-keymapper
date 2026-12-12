@@ -1,8 +1,8 @@
 import { fillKeycap, fullSizeKeys, keycodes, keycodeText, packUsage, unpackUsage,
-  encodeMacroStep, validMacroSteps, setUsageValue, groupExtraKeys } from "./keycodes.js?v=bt-actions";
+  encodeMacroStep, validMacroSteps, setUsageValue, groupExtraKeys } from "./keycodes.js?v=ux-renewal-2";
 import { ConnectionError, supportsUsage } from "./serial.js?v=usb-recovery-1";
 import { bluetoothActionLabel, isBluetoothAction } from "./bluetooth.js";
-import { setupTrackballs } from "./trackball.js?v=trackball-tenths-3";
+import { setupTrackballs } from "./trackball.js?v=trackball-tenths-4";
 
 const operationLabels = new Map([
   ["Next Profile", "次のプロファイルへ"],
@@ -141,6 +141,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     item.textContent = text;
     item.hidden = !text;
     item.dataset.kind = kind;
+    if (editor === "macro" && kind === "error") item.scrollIntoView({ block: "nearest" });
   }
 
   function reportError(editor, error, acknowledged) {
@@ -229,7 +230,11 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       }
       return [value];
     });
-    return { legend: [behavior.name, ...args].join(" "), code: codes.join(" ") };
+    const legend = [behavior.name, ...args].join(" ");
+    // Keep the full binding in the selection summary and accessible name.
+    const short = behavior.name === "Layer-Tap" ? `LT ${parameters[0]}` :
+      behavior.name === "Mouse Key Press" ? `MB${parameters[0]}` : undefined;
+    return { legend, code: codes.join(" "), short };
   }
 
   function refresh() {
@@ -264,9 +269,13 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     }
     const encoder = selectedEncoder();
     const detail = elements["map-assignment"].open;
+    quickModifiers.hidden = detail || !!encoder || !behaviors.get(features?.keyPress)?.editable;
+    for (const input of quickModifiers.querySelectorAll("input")) {
+      input.disabled = !enabled || mapSyncRequired || position === null;
+    }
     elements["map-auto"].disabled = !enabled || detail || !!encoder;
-    elements["map-mode-hint"].textContent = detail ? "詳細設定中：保存ボタンで確定します。" :
-      elements["map-auto"].checked ? "候補のクリックで保存されます。" : "候補を選んだあと、保存ボタンで確定します。";
+    elements["map-mode-hint"].textContent = encoder || detail ? "詳細設定中は保存ボタンで確定します。" :
+      elements["map-auto"].checked ? "候補を選ぶとすぐに保存し、次のキーに進みます。" : "候補を選んだあと、保存ボタンで確定します。";
     const canPick = position !== null && ((encoder || detail) && activeKeyParameter !== null ||
       behaviors.get(features?.keyPress)?.editable);
     for (const key of elements["map-form"].querySelectorAll(".palette-key")) {
@@ -276,6 +285,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
         specialBehavior(key.dataset.special) !== undefined;
       key.disabled = !enabled || mapSyncRequired || !available;
     }
+    syncMatches();
     const operationIncomplete = [...elements["map-parameters"].querySelectorAll("[data-operation-field]")]
       .some(field => field.value === "");
     elements["map-save"].disabled = !enabled || mapSyncRequired || !mapDirty() || operationIncomplete;
@@ -309,6 +319,8 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
   }
 
   function setConnection(capabilities, layout, count, encoderLayout = [], outputCaps = null, trackballItems = []) {
+    elements["map-search"].value = "";
+    filterPalette();
     trackballs.setConnection(trackballItems);
     if (elements["usage-picker"].open) elements["usage-picker"].close();
     usageSelect = null;
@@ -351,6 +363,40 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     if (elements["macro-delete-dialog"].open) elements["macro-delete-dialog"].close("cancel");
     if (!features && layout.length) page = "combos";
   }
+
+  // Use rendered centres to follow staggered, rotated and split layouts.
+  // Moving focus never selects a key or discards a draft.
+  elements["map-keyboard"].addEventListener("keydown", event => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === "/" && !event.isComposing) {
+      event.preventDefault();
+      elements["map-search"].focus();
+      elements["map-search"].select();
+      return;
+    }
+    const directions = { ArrowRight: [1, 0], ArrowLeft: [-1, 0], ArrowDown: [0, 1], ArrowUp: [0, -1] };
+    const direction = directions[event.key];
+    if (!direction || !event.target.matches("button")) return;
+    event.preventDefault();
+    const [dx, dy] = direction;
+    const origin = event.target.getBoundingClientRect();
+    let best = Infinity;
+    let next;
+    for (const key of event.currentTarget.querySelectorAll("button:enabled")) {
+      const rect = key.getBoundingClientRect();
+      const x = rect.left - origin.left + (rect.width - origin.width) / 2;
+      const y = rect.top - origin.top + (rect.height - origin.height) / 2;
+      const forward = dx * x + dy * y;
+      const lateral = Math.abs(dx * y - dy * x);
+      if (forward <= 0 || lateral > forward) continue;
+      const score = forward + 3 * lateral;
+      if (score < best) {
+        best = score;
+        next = key;
+      }
+    }
+    next?.focus();
+  });
 
   function drawPhysicalKeys() {
     const choose = key => {
@@ -419,6 +465,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     if (behaviors !== catalog) {
       behaviors = catalog;
       renderBluetoothOperations();
+      filterPalette();
     }
     const encoder = selectedEncoder();
     if (layer !== selected || (encoder && !rotations[encoder.encoder])) {
@@ -504,12 +551,12 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     return field.hasAttribute("data-key-parameter") ? field.dataset.keyValue ?? "" : field.value;
   }
 
-  function keyModifierFlags() {
-    const checked = elements["map-parameters"].querySelectorAll("[data-key-modifier]:checked");
+  function keyModifierFlags(container = elements["map-parameters"]) {
+    const checked = container.querySelectorAll("[data-key-modifier]:checked");
     return Array.from(checked).reduce((flags, input) => flags | Number(input.value), 0);
   }
 
-  function makeKeyModifiers(flags) {
+  function makeKeyModifiers(flags, compact = false) {
     const group = document.createElement("fieldset");
     group.className = "map-key-modifiers";
     const legend = document.createElement("legend");
@@ -524,11 +571,33 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       input.value = flag;
       input.checked = Boolean(flags & flag);
       input.setAttribute("data-key-modifier", "");
-      label.append(input, usageLabels.get(0xe0 + index));
-      options.append(label);
+      const name = usageLabels.get(0xe0 + index);
+      if (compact) {
+        if (index % 4 === 0) {
+          const side = document.createElement("div");
+          side.className = "modifier-side";
+          const caption = document.createElement("span");
+          caption.textContent = index === 0 ? "左" : "右";
+          side.append(caption);
+          options.append(side);
+        }
+        input.setAttribute("aria-label", name);
+        label.append(input, name.split(" ")[1]);
+        options.lastElementChild.append(label);
+      } else {
+        label.append(input, name);
+        options.append(label);
+      }
     }
     group.append(legend, options);
     return group;
+  }
+
+  const quickModifiers = elements["map-modifiers"];
+  quickModifiers.append(makeKeyModifiers(0, true));
+
+  function clearQuickModifiers() {
+    for (const input of quickModifiers.querySelectorAll("input")) input.checked = false;
   }
 
   function closeKeySuggestions(field) {
@@ -774,7 +843,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     const detail = elements["map-assignment"].open;
     const parameter = elements["map-parameters"].querySelector(`[data-key-parameter="${activeKeyParameter}"]`);
     const code = detail && parameter ? parameterValue(parameter) :
-      binding?.id === features?.keyPress ? String(binding?.parameters[0]) : undefined;
+      binding?.id === features?.keyPress ? String(binding?.parameters[0] & 0xffffff) : undefined;
     const behavior = detail ? elements["map-behavior"].value : binding?.id;
     const parameters = detail ? Array.from(elements["map-parameters"].querySelectorAll("[data-operation-field]"),
       field => field.value) : binding?.parameters ?? [];
@@ -789,10 +858,12 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       }
       entry.setAttribute("aria-pressed", String(position !== null && selected));
     }
+    syncMatches();
   }
 
   function updateMapSelection() {
     const selected = position !== null;
+    if (!selected) clearQuickModifiers();
     const encoder = selectedEncoder();
     elements["map-assignment"].hidden = !selected;
     elements["map-assignment"].toggleAttribute("data-encoder", !!encoder);
@@ -804,13 +875,14 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     const layerName = layers?.find(entry => entry.id === layer)?.name ?? `レイヤー ${layer}`;
     elements["map-current"].textContent = encoder ? `${layerName} / ロータリーエンコーダー ${encoder.encoder + 1}：現在 ${encoderText(encoder.encoder)}` : selected ?
       `${layerName} / 位置 ${position}：現在 ${description}` :
-      "上のキーボードから変更するキーを選んでください。";
+      "上の配列から変更するキーを選んでください。";
   }
 
   function selectKey(key) {
     if (!canAssign(key)) return;
     const previousEncoder = selectedEncoder();
     position = key;
+    clearQuickModifiers();
     markKey();
     updateMapSelection();
     const encoder = selectedEncoder();
@@ -849,6 +921,16 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       const next = advance ? keyOrder.slice(keyOrder.indexOf(target) + 1).find(canAssign) : undefined;
       if (!unchanged) drawPhysicalKeys();
       selectKey(next ?? target);
+      if (next !== undefined) {
+        const selected = elements["map-keyboard"].querySelector('[aria-pressed="true"]');
+        const surface = elements["map-keyboard"].parentElement;
+        if (selected && surface.scrollWidth > surface.clientWidth) {
+          const box = selected.getBoundingClientRect();
+          const viewport = surface.getBoundingClientRect();
+          if (box.right > viewport.right) surface.scrollLeft += box.right - viewport.right + 8;
+          else if (box.left < viewport.left) surface.scrollLeft -= viewport.left - box.left + 8;
+        }
+      }
       const message = unchanged ? `${name} は同じ割り当てです。` : `${name} の割り当てを保存しました。`;
       const progression = !advance ? "" : next === undefined ? " このレイヤーの最後のキーです。" : ` 次は位置 ${next} です。`;
       result("map", message + progression, unchanged ? "info" : "success");
@@ -877,18 +959,17 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       }
       return reportError("map", error, mapSyncRequired);
     });
-    if (initiator && !initiator.disabled) initiator.focus({ preventScroll: true });
+    if (initiator && !initiator.disabled) {
+      const hit = [...searchResults].find(([, source]) => source === initiator);
+      (hit?.[0] ?? initiator).focus({ preventScroll: true });
+    }
     refresh();
   }
 
   function extraKeySection(headingId, name, entries) {
-    // The full-size palette stays visible; less common groups can be opened
-    // individually without scanning hundreds of keys. Search results in the
-    // shared usage picker remain expanded.
-    const collapsible = headingId.startsWith("map-extra-keys-");
-    const section = document.createElement(collapsible ? "details" : "section");
+    const section = document.createElement("details");
     section.dataset.keyGroup = name;
-    const heading = document.createElement(collapsible ? "summary" : "h3");
+    const heading = document.createElement("summary");
     heading.id = headingId;
     heading.textContent = name;
     section.setAttribute("aria-labelledby", heading.id);
@@ -921,6 +1002,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
         shown.add(code);
         const entry = createKey(code);
         entry.dataset.row = row;
+        if (keyboardLayout === "jis" && code === 0x070035) entry.classList.add("jis-width-key");
         entry.style.gridArea = `${row} / ${column} / span ${height} / span ${width}`;
         entry.toggleAttribute("data-jis-enter", keyboardLayout === "jis" && index === 0 && height === 2);
         block.append(entry);
@@ -996,6 +1078,9 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
   function assignFromPalette(id, params, entry) {
     const detail = elements["map-assignment"];
     if (!detail.open && !discardMapDraft()) return;
+    if (!detail.open && id === features.keyPress) {
+      params[0] += keyModifierFlags(quickModifiers) * 0x1000000;
+    }
     if (!detail.open && elements["map-auto"].checked) {
       void applyBinding(id, params, true, entry);
     } else {
@@ -1028,13 +1113,81 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     return entry;
   }
 
+  // Delegate to the original controls so parameter routing, device support
+  // and save behaviour stay identical for palette and search selections.
+  const searchResults = new Map();
+  function syncMatches(results = searchResults) {
+    for (const [item, source] of results) {
+      item.disabled = source.disabled;
+      item.setAttribute("aria-pressed", source.getAttribute("aria-pressed") ?? "false");
+    }
+  }
+
+  function filterPalette(prefix = "map") {
+    const results = prefix === "map" ? searchResults : new Map();
+    const root = elements[prefix === "map" ? "map-form" : "usage-picker"];
+    const query = normalizeQuery(elements[`${prefix}-search`].value);
+    const list = elements[`${prefix}-match-list`];
+    results.clear();
+    list.replaceChildren();
+    elements[`${prefix}-matches`].hidden = !query;
+    elements[`${prefix}-search-clear`].hidden = !query;
+    elements[`${prefix}-palette`].parentElement.hidden = !!query;
+    elements[`${prefix}-extra-keys`].hidden = !!query;
+    if (!query) return;
+    const hits = [];
+    const categoryHits = [];
+    for (const source of root.querySelectorAll(".palette-key")) {
+      const group = source.closest("[data-key-group]")?.dataset.keyGroup;
+      const terms = [source.title, ...Array.from(source.children, child => child.textContent)];
+      if (source.dataset.code) terms.push("0x" + (Number(source.dataset.code) & 0xffff).toString(16));
+      const names = terms.filter(Boolean).map(normalizeQuery);
+      const rank = names.includes(query) ? 0 : names.some(name => name.startsWith(query)) ? 1 :
+        names.some(name => name.includes(query)) ? 2 : -1;
+      if (rank >= 0) hits.push({ source, rank });
+      else if (group && normalizeQuery(group).includes(query)) categoryHits.push({ source, rank: 3 });
+    }
+    if (!hits.length) hits.push(...categoryHits);
+    for (const { source } of hits.sort((a, b) => a.rank - b.rank)) {
+      const item = button(source.dataset.special || source.title, () => source.click());
+      results.set(item, source);
+      list.append(item);
+    }
+    elements[`${prefix}-match-count`].textContent = hits.length ? hits.length + " 件の候補" :
+      "一致するキーがありません。別の名前かキーコードで検索してください。";
+    syncMatches(results);
+  }
+
+  for (const prefix of ["map", "usage"]) {
+    const search = elements[`${prefix}-search`];
+    search.addEventListener("input", () => {
+      filterPalette(prefix);
+      // When searching from a pinned toolbar, start at the first match.
+      if (prefix === "map" && elements["map-form"].getBoundingClientRect().top < 0 &&
+          getComputedStyle(search.closest(".map-toolbar")).position === "sticky") {
+        elements["map-form"].scrollIntoView({ block: "start" });
+      }
+    });
+    elements[`${prefix}-search-clear`].addEventListener("click", () => {
+      search.value = "";
+      filterPalette(prefix);
+      search.focus();
+    });
+    search.addEventListener("keydown", event => {
+      if (event.isComposing) return;
+      if (event.key === "Enter" || event.key === "ArrowDown") {
+        event.preventDefault();
+        elements[`${prefix}-match-list`].querySelector("button:enabled")?.focus();
+      }
+    });
+  }
+
   function drawUsagePalette(select) {
     const dialog = elements["usage-picker"];
     const palette = elements["usage-palette"];
     const extras = elements["usage-extra-keys"];
-    const query = normalizeQuery(elements["usage-search"].value);
-    const modifiers = [...elements["usage-modifiers"].querySelectorAll("input:checked")]
-      .reduce((flags, field) => flags | Number(field.value), 0);
+    const modifiers = keyModifierFlags(elements["usage-modifiers"]);
+    const expanded = new Set([...extras.querySelectorAll("details[open]")].map(group => group.dataset.keyGroup));
     const createKey = code => {
       const value = packUsage(code, modifiers);
       const supported = supportsUsage(value, keyCaps);
@@ -1048,20 +1201,10 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       entry.disabled = !supported;
       return entry;
     };
-    palette.parentElement.hidden = Boolean(query);
-    if (query) {
-      const matches = keycodes.filter(code => {
-        const { legend, code: name } = keyText(code);
-        return [legend, name, `0x${(code & 0xffff).toString(16)}`].some(text => normalizeQuery(text).includes(query));
-      });
-      drawExtraKeys(extras, matches, createKey);
-    } else {
-      drawKeyPalette(palette, extras, createKey);
-    }
+    drawKeyPalette(palette, extras, createKey);
     if (usageBluetooth) {
       const entries = [];
       for (const [value, legend] of keyCaps?.bluetooth ?? []) {
-        if (query && ![legend, "Bluetooth"].some(text => normalizeQuery(text).includes(query))) continue;
         const entry = button("", () => {
           dialog.close();
           if (Number(select.value) === value) return;
@@ -1070,14 +1213,15 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
         });
         entry.classList.add("palette-key");
         entry.setAttribute("aria-pressed", String(Number(select.value) === value));
+        entry.title = legend;
         fillKeycap(entry, { legend });
         entries.push(entry);
       }
       insertBluetoothSection(extras, entries);
     }
-    elements["usage-no-results"].hidden = !query || extras.childElementCount > 0;
-    elements["usage-picker-limit"].hidden = !(extras.querySelector(".palette-key:disabled") ||
-      (!query && dialog.querySelector("#usage-palette .palette-key:disabled")));
+    for (const group of extras.querySelectorAll("details")) group.open = expanded.has(group.dataset.keyGroup);
+    filterPalette("usage");
+    elements["usage-picker-limit"].hidden = !dialog.querySelector(".palette-key:disabled");
   }
 
   function chooseUsage(title, select, allowBluetooth = true) {
@@ -1087,9 +1231,10 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     usageBluetooth = allowBluetooth;
     elements["usage-picker-heading"].textContent = title;
     elements["usage-search"].value = "";
+    elements["usage-extra-keys"].replaceChildren();
     const modifiers = elements["usage-modifiers"];
     modifiers.hidden = !keyCaps?.keyRanges;
-    modifiers.replaceChildren(...(modifiers.hidden ? [] : [makeKeyModifiers(unpackUsage(Number(select.value)) >>> 24)]));
+    modifiers.replaceChildren(...(modifiers.hidden ? [] : [makeKeyModifiers(unpackUsage(Number(select.value)) >>> 24, true)]));
     drawUsagePalette(select);
     dialog.showModal();
     elements["usage-picker-heading"].focus({ preventScroll: true });
@@ -1112,6 +1257,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       // A browser session can still use the selected layout.
     }
     renderPalette();
+    filterPalette();
     if (usageSelect && elements["usage-picker"].open) drawUsagePalette(usageSelect);
     for (const field of elements["macro-steps"].querySelectorAll(".key-picker-field select")) {
       setMacroKeyOptions(field, field.value);
@@ -1168,6 +1314,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
   }
 
   function drawMacro() {
+    elements["macro-step-count"].textContent = steps ? `${steps.length} / ${features.macroSteps} 手順` : "";
     elements["macro-steps"].replaceChildren(...(steps ?? []).map((step, index) => {
       const row = document.createElement("li");
       row.className = "macro-step";
@@ -1229,18 +1376,25 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
           [steps[index], steps[target]] = [steps[target], steps[index]];
           macroDirty = true;
           drawMacro();
-          elements["macro-steps"].children[target].querySelector("select").focus();
+          const moved = elements["macro-steps"].children[target];
+          const controls = moved.querySelectorAll(".row-actions button");
+          const sameDirection = controls[direction < 0 ? 0 : 1];
+          (sameDirection.disabled ? moved.querySelector(".row-actions button:enabled") : sameDirection).focus();
         });
         move.toggleAttribute("data-unavailable", target < 0 || target >= steps.length);
         move.setAttribute("aria-label", `手順 ${index + 1} を${label}`);
         actions.append(move);
       }
-      actions.append(button("削除", () => {
+      const remove = button("削除", () => {
         steps.splice(index, 1);
         macroDirty = true;
         if (!steps.length && macroRecords.has(slot)) macroStatus("手順をすべて消す場合は「マクロを削除」を使ってください。");
         drawMacro();
-      }, "danger"));
+        const next = elements["macro-steps"].children[Math.min(index, steps.length - 1)];
+        (next?.querySelector("select") ?? elements["macro-add"]).focus();
+      }, "danger");
+      remove.setAttribute("aria-label", `手順 ${index + 1} を削除`);
+      actions.append(remove);
       body.append(op, field, actions);
       row.append(body);
       return row;
@@ -1277,7 +1431,7 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     }));
     elements["macro-list-empty"].hidden = !!available.length;
     elements["macro-list-empty"].textContent = "保存済みマクロはありません。";
-    elements["macro-capacity"].textContent = `${macroRecords.size} / ${features.macroSlots} 枠を使用中 · 各 ${features.macroSteps} 手順まで`;
+    elements["macro-capacity"].textContent = `${macroRecords.size} / ${features.macroSlots} 枠を使用中`;
   }
 
   function showMacro(requested) {
@@ -1358,7 +1512,10 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       layers = saved;
       drawLayers();
       closeLayerRename();
-      if (position !== null) refreshBindingInputs();
+      if (position !== null) {
+        refreshBindingInputs();
+        updateMapSelection();
+      }
       notice("レイヤー名を保存しました。");
     });
   });
@@ -1371,6 +1528,12 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
     result("map");
   });
   elements["map-assignment"].addEventListener("toggle", () => {
+    if (elements["map-assignment"].open) {
+      clearQuickModifiers();
+      if (elements["map-assignment"].getBoundingClientRect().top < 0) {
+        elements["map-form"].scrollIntoView({ block: "start" });
+      }
+    }
     drawPaletteTargets(Number(elements["map-behavior"].value));
     markPalette();
     refresh();
@@ -1381,13 +1544,23 @@ export function setupEditors({ elements, drawKeyboard, usageLabels, run, notice,
       elements[`${prefix}-${layout}`].addEventListener("click", () => changeLayout(layout));
     }
   }
+  const picker = elements["usage-picker"];
+  function onBackdrop(event) {
+    if (event.target !== picker) return false;
+    const box = picker.getBoundingClientRect();
+    return event.clientX < box.left || event.clientX >= box.right ||
+      event.clientY < box.top || event.clientY >= box.bottom;
+  }
+  let startedOutside = false;
+  picker.addEventListener("pointerdown", event => { startedOutside = onBackdrop(event); });
+  picker.addEventListener("click", event => {
+    if (startedOutside && onBackdrop(event)) picker.close("cancel");
+    startedOutside = false;
+  });
   elements["usage-picker"].addEventListener("close", () => {
     if (!elements["usage-picker"].open) usageSelect = null;
   });
   elements["usage-modifiers"].addEventListener("change", () => {
-    if (usageSelect) drawUsagePalette(usageSelect);
-  });
-  elements["usage-search"].addEventListener("input", () => {
     if (usageSelect) drawUsagePalette(usageSelect);
   });
   elements["map-parameters"].addEventListener("input", event => {
