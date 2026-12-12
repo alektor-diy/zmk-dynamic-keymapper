@@ -1,6 +1,6 @@
 import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js?v=usb-recovery-1";
-import { setupEditors } from "./editors.js?v=ux-renewal-1";
-import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=bt-actions";
+import { setupEditors } from "./editors.js?v=ux-renewal-6";
+import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=ux-renewal-2";
 import { DemoDevice } from "./demo.js?v=macros-128-1";
 import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=usb-recovery-1";
 import { bluetoothActionLabel } from "./bluetooth.js";
@@ -32,9 +32,14 @@ for (const surface of document.querySelectorAll(".keyboard-surface, .palette-sur
   if (surface.firstElementChild) observer.observe(surface.firstElementChild);
 }
 const mapToolbar = document.querySelector(".map-toolbar");
-new ResizeObserver(() => {
-  document.documentElement.style.setProperty("--map-toolbar-height", `${mapToolbar.offsetHeight}px`);
-}).observe(mapToolbar);
+function measureMapToolbar() {
+  const height = mapToolbar.offsetHeight;
+  mapToolbar.classList.toggle("too-tall", height > window.innerHeight * 0.35);
+  const sticky = getComputedStyle(mapToolbar).position === "sticky";
+  document.documentElement.style.setProperty("--map-toolbar-height", `${sticky ? height : 0}px`);
+}
+new ResizeObserver(measureMapToolbar).observe(mapToolbar);
+window.addEventListener("resize", measureMapToolbar);
 const supportsSerial = window.isSecureContext && typeof navigator.serial?.requestPort === "function";
 const unavailableSerial = "Web Serial が利用できません。USB 接続には、HTTPS または localhost でデスクトップ版 Chrome や Edge を使ってください。";
 const usageLabels = new Map();
@@ -105,6 +110,7 @@ function comboResult(message = "", kind = "info") {
   result.hidden = !message;
   result.textContent = message;
   result.dataset.kind = kind;
+  if (kind === "error") result.scrollIntoView({ block: "nearest" });
 }
 
 function numbers(input) {
@@ -289,7 +295,7 @@ function drawKeyboard(keyboard, keys, preview, select, label) {
       element.dataset.position = key.position;
       const display = label(key.position);
       if (typeof display === "object") {
-        fillKeycap(element, display);
+        fillKeycap(element, display.short ? { ...display, legend: display.short } : display);
         element.title = [display.legend, display.code].filter(Boolean).join(" · ");
       } else {
         element.textContent = display;

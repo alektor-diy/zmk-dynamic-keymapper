@@ -223,7 +223,7 @@ export function fillKeycap(element, { legend, code, shifted }) {
     label.append(" ", variant);
   }
   element.append(label);
-  if (code) {
+  if (code && code !== legend) {
     const name = document.createElement("small");
     name.className = "keycap-code";
     name.textContent = code;

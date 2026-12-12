@@ -48,7 +48,13 @@ test('renewed UI preserves demo editing and works at narrow widths', async () =>
     const physicalKey = page.locator('#map-keyboard button[data-position="0"]');
     await physicalKey.click();
     assert.match(await page.locator('#map-current').innerText(), /Base \/ 位置 0/);
-    assert.match(await page.locator('#map-mode-hint').innerText(), /クリックで保存/);
+    assert.match(await page.locator('#map-mode-hint').innerText(), /すぐに保存/);
+    const singleColumn = async prefix => {
+      const rows = page.locator('#' + prefix + '-extra-keys details');
+      assert.ok(await rows.count() > 1);
+      assert.ok(await rows.evaluateAll(nodes => nodes.every(node => node.clientWidth >= node.parentElement.clientWidth - 2)));
+    };
+    await singleColumn('map');
     const groups = page.locator('#map-extra-keys details');
     assert.ok(await groups.count() > 5);
     assert.equal(await page.locator('#map-extra-keys details[open]').count(), 0);
@@ -60,9 +66,35 @@ test('renewed UI preserves demo editing and works at narrow widths', async () =>
     await page.locator('#map-us').click();
     await bluetooth.locator('summary').click();
     // Automatic save and advance retain the existing default semantics.
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const paletteTop = () => page.locator('#map-palette').evaluate(node => node.getBoundingClientRect().top + scrollY);
+    // The sticky header and the entire search row should travel together.
+    for (const offset of [7, 52, 190]) {
+      await page.evaluate(delta => scrollTo(0, document.querySelector('#map-form').offsetTop + delta), offset);
+      assert.ok(await page.evaluate(() => {
+        const header = document.querySelector('.map-toolbar').getBoundingClientRect();
+        const input = document.querySelector('#map-search');
+        const box = input.getBoundingClientRect();
+        return header.top === 0 && box.top > 0 && box.bottom <= header.bottom &&
+          [box.top + 1, box.bottom - 1].every(y => document.elementFromPoint(box.left + 20, y) === input);
+      }), 'search field is fully exposed at scroll offset ' + offset);
+    }
+    await page.locator('#map-assignment-title').click();
+    await page.waitForFunction(() => document.querySelector('#map-assignment-title').getBoundingClientRect().top >= 0);
+    await page.locator('#map-assignment-title').click();
+    await page.evaluate(() => scrollTo(0, 0));
+    const beforeSave = await paletteTop();
+    assert.ok(await page.locator('#map-palette').evaluate(node =>
+      node.getBoundingClientRect().bottom + scrollY <= innerHeight), 'basic keys fit at 1366×768');
     await page.locator('#map-palette button[data-code="458756"]').click(); // HID A
     await page.waitForFunction(() => document.querySelector('#map-result').textContent.includes('保存しました'));
     assert.equal(await page.locator('#map-keyboard button[data-position="1"]').getAttribute('aria-pressed'), 'true');
+    assert.ok(Math.abs(await paletteTop() - beforeSave) < 1, 'save feedback moved the palette');
+    await page.locator('#rename-layer').click();
+    await page.locator('#layer-name').fill('Work');
+    await page.locator('#save-layer-name').click();
+    await page.locator('#map-layers button[aria-pressed="true"]').filter({ hasText: 'Work' }).waitFor();
+    assert.match(await page.locator('#map-current').innerText(), /Work \/ 位置 1/);
     await physicalKey.click();
     assert.match(await page.locator('#map-current').innerText(), /現在 A/);
     // Detailed edits require explicit save; the automatic-mode control explains
@@ -77,6 +109,47 @@ test('renewed UI preserves demo editing and works at narrow widths', async () =>
     assert.match(await page.locator('#map-current').innerText(), /現在 B/);
     await page.locator('#map-assignment-title').click();
     await page.waitForFunction(() => !document.querySelector('#map-auto').disabled);
+    await physicalKey.focus();
+    await page.keyboard.press('ArrowRight');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.position), '1');
+    assert.equal(await physicalKey.getAttribute('aria-pressed'), 'true');
+    await page.keyboard.press('Enter');
+    await page.keyboard.press('/');
+    const search = page.locator('#map-search');
+    assert.ok(await search.evaluate(node => node === document.activeElement));
+    await search.fill('音量');
+    const results = page.locator('#map-match-list button');
+    assert.equal(await results.count(), 2);
+    const quick = page.locator('#map-modifiers input');
+    await quick.first().check();
+    await quick.nth(1).check();
+    assert.equal(await page.locator('#map-assignment').evaluate(node => node.open), false);
+    await search.fill('Ｆ１３');
+    await search.press('Enter');
+    assert.equal(await page.locator('#map-keyboard [aria-pressed="true"]').getAttribute('data-position'), '1');
+    assert.ok(await results.first().evaluate(node => node === document.activeElement));
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#map-keyboard [data-position="1"]').title.includes('F13'));
+    assert.equal(await page.locator('#map-keyboard [aria-pressed="true"]').getAttribute('data-position'), '2');
+    assert.match(await page.locator('#map-keyboard [data-position="1"]').getAttribute('title'), /LC\(LS\(F13\)\)/);
+    assert.equal(await page.locator('#map-modifiers input:checked').count(), 0);
+    await page.waitForFunction(() => document.activeElement.closest('#map-match-list') !== null);
+    await page.locator('#map-auto').uncheck();
+    await quick.last().check();
+    await search.fill('C_VOL_UP');
+    await results.first().click();
+    await page.locator('#map-save:enabled').waitFor();
+    assert.match(await page.locator('#map-result').innerText(), /未保存/);
+    assert.ok(await page.locator('#map-parameters [data-key-modifier]').last().isChecked());
+    await search.fill('no-such-key-123');
+    await search.press('Enter');
+    assert.match(await page.locator('#map-match-count').innerText(), /一致するキーがありません/);
+    assert.ok(await page.locator('#map-save').isEnabled());
+    await page.locator('#map-search-clear').click();
+    await page.locator('#map-save').click();
+    await page.waitForFunction(() => document.querySelector('#map-keyboard [data-position="2"]').title.includes('C_VOL_UP'));
+    await page.locator('#map-assignment-title').click();
+    await page.locator('#map-auto').check();
     await screenshot('renewal-keymap');
     // A selected physical key remains reachable with the keyboard.
     await physicalKey.focus();
@@ -113,25 +186,82 @@ test('renewed UI preserves demo editing and works at narrow widths', async () =>
     await page.locator('#map-extra-keys details').evaluateAll(nodes => nodes.forEach(node => node.open = false));
     await screenshot('renewal-mobile');
     await page.setViewportSize({ width: 1440, height: 1000 });
+    await page.setViewportSize({ width: 1366, height: 768 });
+    const checkSavePosition = async selector => {
+      await page.evaluate(() => scrollTo(0, 0));
+      assert.ok(await page.locator(selector).evaluate(button => {
+        const box = button.getBoundingClientRect();
+        return box.top >= 0 && box.bottom <= innerHeight &&
+          document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2) === button;
+      }), selector + ' visible on laptop');
+    };
     await page.locator('#show-combos').click();
     await page.locator('#combo-new').click();
+    await checkSavePosition('#save');
     await page.locator('#keyboard button[data-position="0"]').click();
     await page.locator('#keyboard button[data-position="1"]').click();
     await page.locator('#combo-pick-usage').click();
-    await page.locator('#usage-search').fill('F13');
-    await page.locator('#usage-extra-keys button').first().click();
+    const picker = page.locator('#usage-picker');
+    const usageSearch = page.locator('#usage-search');
+    const usageResults = page.locator('#usage-match-list button');
+    const originalUsage = await page.locator('#usage').inputValue();
+    await singleColumn('usage');
+    await page.locator('#usage-extra-keys summary').first().click();
+    await usageSearch.fill('音量');
+    assert.equal(await usageResults.count(), 2);
+    await page.locator('#usage-search-clear').click();
+    assert.ok(await page.locator('#usage-extra-keys details').first().evaluate(node => node.open));
+    await page.mouse.click(5, 5);
+    assert.equal(await picker.isVisible(), false);
+    assert.equal(await page.locator('#usage').inputValue(), originalUsage);
+    await page.locator('#combo-pick-usage').click();
+    await usageSearch.fill('F13');
+    await usageSearch.press('Enter');
+    assert.ok(await picker.isVisible());
+    await page.keyboard.press('Enter');
+    assert.equal(await picker.isVisible(), false);
     await page.locator('#save').click();
     await page.waitForFunction(() => document.querySelector('#combo-result').textContent.includes('保存'));
     assert.equal(await page.locator('#combo-list > li').count(), 3);
     await screenshot('renewal-combos');
     await page.locator('#show-macros').click();
     await page.locator('#macro-list button').first().click();
+    await checkSavePosition('#macro-save');
+    const macroRows = page.locator('#macro-steps li');
+    const rowCount = await macroRows.count();
+    await page.locator('#macro-add').click();
+    await macroRows.last().getByRole('button', { name: /上へ/ }).click();
+    assert.match(await page.evaluate(() => document.activeElement.getAttribute('aria-label')), /上へ/);
+    await macroRows.nth(rowCount - 1).getByRole('button', { name: /削除/ }).click();
+    assert.equal(await macroRows.count(), rowCount);
+    assert.ok(await macroRows.last().locator('select').first().evaluate(n => n === document.activeElement));
+    assert.ok((await page.locator('#macro-step-count').innerText()).startsWith(rowCount + ' /'));
+    await page.locator('#macro-cancel').click();
+    const macroPick = page.locator('#macro-steps').getByText('キーを選ぶ').first();
+    const macroBefore = await page.locator('#macro-steps').innerText();
+    await macroPick.click();
+    await page.locator('#usage-modifiers input').first().check();
+    await page.mouse.click(5, 5);
+    assert.equal(await picker.isVisible(), false);
+    assert.equal(await page.locator('#macro-steps').innerText(), macroBefore);
+    await macroPick.click();
+    await page.locator('#usage-modifiers input').first().check();
+    await usageSearch.fill('Ｆ１３');
+    await usageResults.first().click();
+    assert.match(await page.locator('#macro-steps').innerText(), /LC\(F13\)/);
     await page.locator('#macro-add').click();
     assert.match(await page.locator('#macro-draft-state').innerText(), /未保存/);
     await page.locator('#macro-save').click();
     await page.waitForFunction(() => document.querySelector('#macro-draft-state').textContent === '保存済み');
     await screenshot('renewal-macros');
     await page.locator('#show-trackball').click();
+    await checkSavePosition('#trackball-save');
+    const modes = page.locator('.trackball-card fieldset');
+    assert.equal(await modes.count(), 2);
+    assert.ok(await modes.evaluateAll(([a, b]) => a.offsetTop === b.offsetTop));
+    await page.setViewportSize({ width: 320, height: 800 });
+    assert.ok(await modes.evaluateAll(([a, b]) => a.offsetTop < b.offsetTop));
+    await page.setViewportSize({ width: 1366, height: 768 });
     const ratio = page.locator('.trackball-ratio-number input').first();
     await ratio.fill('1.5');
     await ratio.dispatchEvent('change');

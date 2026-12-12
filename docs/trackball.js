@@ -60,7 +60,7 @@ export function setupTrackballs({ elements, state, run, notice }) {
       await attached.previewTrackball(item.id, values, message => notice(message));
       if (attached !== state().device) return;
       item.current = values;
-      result("動作に反映しました。「保存」で電源を切った後も保持します。");
+      result("動作に反映しました。「設定を保存」で電源を切った後も保持します。");
     });
   }
 
@@ -68,7 +68,7 @@ export function setupTrackballs({ elements, state, run, notice }) {
     const label = document.createElement("div");
     label.className = "trackball-field";
     const heading = document.createElement("span");
-    heading.textContent = title;
+    heading.textContent = "速度";
     const slider = document.createElement("input");
     slider.type = "range";
     const number = document.createElement("input");
