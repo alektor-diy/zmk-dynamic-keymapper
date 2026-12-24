@@ -2,6 +2,8 @@
 <html lang="ja">
 <head>
   <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'sha256-cuyouky9G6Nfm3uyH2kKhZygmAekvjMGfzsTFepEKHs='; style-src 'self'; img-src 'self' data:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; worker-src 'none'">
+  <meta name="referrer" content="no-referrer">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="light">
   <meta name="description" content="ZMK のキーマップ、コンボ、マクロを USB 接続で編集します。">
@@ -9,7 +11,7 @@
   <link rel="icon" type="image/svg+xml" href="./zdkm-icon.svg">
   <link rel="stylesheet" href="./styles.css?v=ux-renewal-6">
   <script type="module">
-    import("./app.js?v=ux-renewal-6").catch(error => {
+    import("./app.js?v=security-20261225-1").catch(error => {
       console.error("ZDKM failed to start", error);
       document.getElementById("connection-state").textContent = "GUI の起動に失敗";
       const notice = document.getElementById("notice");
@@ -66,7 +68,7 @@
         <li><strong>接続先を選ぶ</strong><span>「USB で接続」を押してポートを選びます。</span></li>
         <li><strong>編集ロックを解除する</strong><span>画面の案内に従って、キーボードの解除キーを押します。</span></li>
       </ol>
-      <p class="connection-help-footer">接続せずに操作を確認するには「デモを試す」を選んでください。<a href="https://github.com/alektor-diy/zmk-dynamic-keymapper#導入方法" target="_blank" rel="noopener">初めての導入手順</a></p>
+      <p class="connection-help-footer">接続せずに操作を確認するには「デモを試す」を選んでください。<a href="https://github.com/alektor-diy/zmk-dynamic-keymapper#導入方法" target="_blank" rel="noopener noreferrer">初めての導入手順</a></p>
     </section>
 
     <section id="combos-panel" aria-labelledby="combos-heading" hidden>
@@ -195,7 +197,7 @@
                 <div id="map-behavior-field">
                   <label for="map-behavior">割り当てる動作</label>
                   <select id="map-behavior" required></select>
-                  <a class="field-hint" href="./behaviors.html" target="_blank" rel="noopener">動作の一覧と使い方</a>
+                  <a class="field-hint" href="./behaviors.html" target="_blank" rel="noopener noreferrer">動作の一覧と使い方</a>
                 </div>
                 <div id="map-parameters" class="parameter-fields"></div>
               </div>
@@ -392,8 +394,5 @@
       </div>
     </form>
   </dialog>
-  <!-- Cloudflare Web Analytics -->
-  <script type="module" src="https://static.cloudflareinsights.com/beacon.min.js" data-cf-beacon='{"token": "23a5e5047f234231a9cea9acc4f3c795"}'></script>
-  <!-- End Cloudflare Web Analytics -->
 </body>
 </html>

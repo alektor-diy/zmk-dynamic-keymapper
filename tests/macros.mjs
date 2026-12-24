@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { SerialDevice, ConnectionError } from "../docs/serial.js";
 import { DemoDevice } from "../docs/demo.js";
-import { captureBackup, planRestore } from "../docs/backup.js";
+import { captureBackup, planRestore, readBackupFile } from "../docs/backup.js";
+import { readFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
 
 function serial(...lines) {
   const device = Object.create(SerialDevice.prototype);
@@ -120,4 +122,37 @@ test("legacy 16-step backups restore with original 20ms interval", async () => {
   assert.equal(planRestore(legacyCurrent, desired)[0].command, "MACROSET 0 1 6");
   desired.settings.macroIntervals = [500, 20];
   assert.throws(() => planRestore(legacyCurrent, desired));
+});
+
+test("USB GUI only executes same-origin scripts and its hashed bootstrap", async () => {
+  const html = (await readFile(new URL("../docs/index.html", import.meta.url), "utf8")).replace(/\r\n/g, "\n");
+  const policy = html.match(/<meta http-equiv="Content-Security-Policy" content="([^"]+)">/)?.[1];
+  assert.ok(policy, "missing CSP");
+  const directives = Object.fromEntries(policy.split("; ").map(part => [part.split(" ")[0], part.slice(part.indexOf(" ") + 1)]));
+  const scripts = [...html.matchAll(/<script([^>]*)>([\s\S]*?)<\/script>/g)];
+  assert.equal(scripts.length, 1, "unexpected executable script");
+  assert.equal(scripts[0][1], ' type="module"');
+  const hash = createHash("sha256").update(scripts[0][2], "utf8").digest("base64");
+  assert.equal(directives["script-src"], "'self' 'sha256-" + hash + "'");
+  for (const directive of ["default-src", "connect-src", "object-src", "base-uri", "form-action", "frame-src", "worker-src"]) {
+    assert.equal(directives[directive], "'none'");
+  }
+  assert.ok(html.indexOf(policy) < html.indexOf("<script"));
+  assert.match(html, /<meta name="referrer" content="no-referrer">/);
+  const guide = await readFile(new URL("../docs/behaviors.html", import.meta.url), "utf8");
+  assert.match(guide, /script-src 'none'/);
+  assert.doesNotMatch(guide, /<script\b/i);
+});
+
+test("backup import rejects malformed, oversized and deeply nested JSON before USB reads", async () => {
+  const backup = { format: "zmk-dynamic-keymapper", version: 1, compatibility: {},
+    settings: { keymap: [], macros: [], combos: [] } };
+  const asFile = value => new File([JSON.stringify(value)], "settings.json");
+  assert.deepEqual(await readBackupFile(asFile(backup)), backup);
+  await assert.rejects(readBackupFile(asFile({ ...backup, settings: [] })), /形式/);
+  await assert.rejects(readBackupFile(asFile({ ...backup, compatibility: null })), /形式/);
+  await assert.rejects(readBackupFile(new File([" ".repeat(2 * 1024 * 1024 + 1)], "large.json")), /大きすぎます/);
+  let deep = {};
+  for (let depth = 0; depth < 40; ++depth) deep = { child: deep };
+  await assert.rejects(readBackupFile(asFile({ ...backup, extra: deep })), /構造が深すぎます/);
 });

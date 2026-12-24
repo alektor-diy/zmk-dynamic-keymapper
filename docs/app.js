@@ -2,7 +2,7 @@ import { ConnectionError, SerialDevice, delay, supportsUsage } from "./serial.js
 import { setupEditors } from "./editors.js?v=ux-renewal-6";
 import { fillKeycap, keycodes, keycodeText, packUsage, setUsageValue, unpackUsage } from "./keycodes.js?v=ux-renewal-2";
 import { DemoDevice } from "./demo.js?v=macros-128-1";
-import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=usb-recovery-1";
+import { captureBackup, planRestore, readBackupFile, settledInfo } from "./backup.js?v=security-20261225-1";
 import { bluetoothActionLabel } from "./bluetooth.js";
 import { findUnlockRoutes } from "./unlock-guide.js";
 

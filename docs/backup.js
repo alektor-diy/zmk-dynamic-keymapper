@@ -10,6 +10,22 @@ const integer = (value, min, max) => Number.isInteger(value) && value >= min && 
 const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
 const sortedEntries = map => [...map].sort(([first], [second]) => first - second);
 const encoder = new TextEncoder();
+const maxJsonDepth = 32;
+const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+
+// A format-v1 backup uses a shallow object/array tree. Bound traversal before
+// later compatibility comparisons stringify nested imported values.
+function validateJsonDepth(value) {
+  const pending = [[value, 0]];
+  while (pending.length) {
+    const [node, depth] = pending.pop();
+    if (node === null || typeof node !== "object") continue;
+    if (depth > maxJsonDepth) throw new Error("設定ファイルの構造が深すぎます。");
+    for (const child of Object.values(node)) {
+      if (child !== null && typeof child === "object") pending.push([child, depth + 1]);
+    }
+  }
+}
 
 export async function readBackupFile(file) {
   if (file.size > 2 * 1024 * 1024) throw new Error("設定ファイルが大きすぎます。");
@@ -19,9 +35,13 @@ export async function readBackupFile(file) {
   } catch {
     throw new Error("設定ファイルを JSON として読み込めませんでした。");
   }
-  if (data?.format !== format || data.version !== version) {
+  if (!record(data) || data.format !== format || data.version !== version ||
+      !record(data.compatibility) || !record(data.settings) ||
+      !Array.isArray(data.settings.keymap) || !Array.isArray(data.settings.macros) ||
+      !Array.isArray(data.settings.combos)) {
     throw new Error("この設定ファイルの形式には対応していません。");
   }
+  validateJsonDepth(data);
   return data;
 }
 
