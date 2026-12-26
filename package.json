@@ -1,0 +1,17 @@
+{
+  "name": "zmk-dynamic-keymapper-web",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.19.0"
+  },
+  "packageManager": "npm@11.4.2",
+  "scripts": {
+    "build:cloudflare": "node tools/build-cloudflare.mjs",
+    "test": "node --test tests/macros.mjs tests/serial-close.mjs tests/trackball.mjs tests/cloudflare-build.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.177.0"
+  }
+}

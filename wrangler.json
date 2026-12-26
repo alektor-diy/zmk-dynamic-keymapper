@@ -1,0 +1,11 @@
+{
+  "name": "zmk-dynamic-keymapper",
+  "compatibility_date": "2026-12-25",
+  "workers_dev": true,
+  "preview_urls": false,
+  "assets": {
+    "directory": "./dist/zdkm",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "none"
+  }
+}
